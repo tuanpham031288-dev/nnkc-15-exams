@@ -1,7 +1,83 @@
 "use client";
 
+function renderQuestionReviewList(items = [], sectionLabel) {
+  if (!Array.isArray(items) || items.length === 0) {
+    return (
+      <div className="bg-white border border-[#e4e7eb] rounded p-3 text-xs text-[#627d98]">
+        Chưa có dữ liệu đáp án &amp; lời giải chi tiết cho mục {sectionLabel} trong lần chấm này.
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-2">
+      {items.map((item, idx) => {
+        const qNum = item.number ?? item.questionNumber ?? idx + 1;
+        const promptText = item.prompt || item.question || item.noticeText || "";
+        const userAns = item.userAnswer ?? item.selectedAnswer ?? item.yourAnswer ?? "(Chưa chọn)";
+        const correctAns =
+          item.correctAnswer ?? item.expectedAnswer ?? item.answer ?? item.key ?? "—";
+        const explanation =
+          item.explanation ||
+          item.solution ||
+          item.reason ||
+          item.transcript ||
+          "Đáp án chuẩn theo bộ đề.";
+        const isRight =
+          typeof item.isCorrect === "boolean"
+            ? item.isCorrect
+            : String(userAns).trim().toUpperCase() === String(correctAns).trim().toUpperCase();
+
+        return (
+          <div
+            key={item.id ?? `${sectionLabel}-${qNum}-${idx}`}
+            className="bg-white border border-[#e4e7eb] rounded p-3 text-xs space-y-1"
+          >
+            <div className="flex items-start justify-between gap-3 font-semibold text-[#102a43]">
+              <span>
+                Câu {qNum}
+                {item.partLabel ? ` (${item.partLabel})` : ""}: {promptText}
+              </span>
+              <span
+                className={`shrink-0 font-bold ${
+                  isRight ? "text-[#006644]" : "text-[#bf2600]"
+                }`}
+              >
+                {isRight ? "Đúng" : "Sai"}
+              </span>
+            </div>
+
+            <div className="text-[#486581]">
+              Bài làm: <strong>{String(userAns)}</strong> | Đáp án đúng:{" "}
+              <strong className="text-[#006644]">{String(correctAns)}</strong>
+            </div>
+
+            <div className="text-[11px] leading-5 text-[#334e68]">
+              <strong>Lời giải chi tiết:</strong> {explanation}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export default function ResultScoreBoard({ candidate, examTitle, result, onBackToLogin }) {
   if (!result) return null;
+
+  const listeningItems =
+    result.listening?.items ||
+    result.listening?.questions ||
+    result.listening?.review ||
+    result.listeningReview ||
+    [];
+
+  const readingItems =
+    result.reading?.items ||
+    result.reading?.questions ||
+    result.reading?.review ||
+    result.readingReview ||
+    [];
 
   return (
     <div className="min-h-screen bg-[#eef2f6] py-8 px-4">
@@ -105,6 +181,20 @@ export default function ResultScoreBoard({ candidate, examTitle, result, onBackT
           </table>
 
           <div className="border border-[#cbd2d9] rounded p-4 bg-[#f8fafc] space-y-4">
+            <h2 className="text-sm font-bold text-[#102a43] border-b border-[#d9e2ec] pb-2">
+              ĐÁP ÁN &amp; LỜI GIẢI CHI TIẾT — LISTENING (NGHE) ({result.listening.score.toFixed(1)} / 20.0)
+            </h2>
+            {renderQuestionReviewList(listeningItems, "Listening")}
+          </div>
+
+          <div className="border border-[#cbd2d9] rounded p-4 bg-[#f8fafc] space-y-4">
+            <h2 className="text-sm font-bold text-[#102a43] border-b border-[#d9e2ec] pb-2">
+              ĐÁP ÁN &amp; LỜI GIẢI CHI TIẾT — READING (ĐỌC) ({result.reading.score.toFixed(1)} / 30.0)
+            </h2>
+            {renderQuestionReviewList(readingItems, "Reading")}
+          </div>
+
+          <div className="border border-[#cbd2d9] rounded p-4 bg-[#f8fafc] space-y-4">
             <div className="flex items-center justify-between border-b border-[#d9e2ec] pb-2">
               <h2 className="text-sm font-bold text-[#102a43]">
                 CHI TIẾT ĐIỂM &amp; TIÊU CHÍ CHẤM WRITING ({result.writing.score.toFixed(1)} / 30.0)
@@ -195,25 +285,4 @@ export default function ResultScoreBoard({ candidate, examTitle, result, onBackT
                     ))}
                   </ul>
 
-                  <div className="pt-1 border-t border-[#f0f4f8] text-[11px] text-[#102a43]">
-                    <strong>Lý do mức điểm:</strong> {sp.reason}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="flex justify-end">
-            <button
-              type="button"
-              onClick={onBackToLogin}
-              className="px-6 py-2.5 rounded-full bg-[#21669c] hover:bg-[#195280] text-white text-xs font-bold cursor-pointer"
-            >
-              THOÁT VỀ MÀN HÌNH ĐĂNG NHẬP
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
+                  <div className="pt-
