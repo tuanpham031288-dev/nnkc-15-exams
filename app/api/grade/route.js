@@ -12,6 +12,65 @@ function roundHalf(val, max) {
   return Math.min(max, Math.max(0, Math.round((Number(val) || 0) * 2) / 2));
 }
 
+function getOptionText(options = [], label = "") {
+  if (!Array.isArray(options) || !label) return "";
+  const found = options.find(
+    (opt) => String(opt?.label || "").trim().toUpperCase() === String(label).trim().toUpperCase()
+  );
+  return found?.text ? `${found.label}. ${found.text}` : String(label);
+}
+
+function buildObjectiveReview({ sections = [], answers = {}, pointPerQuestion = 1, skillName = "" }) {
+  let correctCount = 0;
+  let totalCount = 0;
+  const items = [];
+
+  (sections || []).forEach((part, pIdx) => {
+    const partLabel = part?.partTitle || part?.title || `Part ${pIdx + 1}`;
+    (part?.questions || []).forEach((q, qIdx) => {
+      totalCount += 1;
+      const qNum = q?.number ?? totalCount;
+      const userAns = answers?.[q?.id] ?? "";
+      const correctAns = q?.correctAnswer ?? q?.answer ?? "";
+      const isCorrect =
+        Boolean(correctAns) &&
+        String(userAns).trim().toUpperCase() === String(correctAns).trim().toUpperCase();
+
+      if (isCorrect) correctCount += 1;
+
+      const userDisplay = userAns ? getOptionText(q?.options, userAns) : "(Chưa chọn)";
+      const correctDisplay = correctAns
+        ? getOptionText(q?.options, correctAns)
+        : "Chưa cập nhật đáp án";
+
+      const rawExplanation =
+        q?.explanation || q?.solution || q?.reason || q?.note || "";
+      const explanation = rawExplanation
+        ? rawExplanation
+        : correctAns
+        ? isCorrect
+          ? `Chọn đúng đáp án ${correctDisplay} cho câu hỏi ${skillName} (${partLabel}).`
+          : `Đáp án đúng là ${correctDisplay} (bạn chọn ${userDisplay}). Đối chiếu lại thông tin chính trong ${partLabel} để loại trừ các phương án gây nhiễu.`
+        : "Đáp án đang được cập nhật theo bộ đề.";
+
+      items.push({
+        id: q?.id ?? `${skillName}-${pIdx}-${qIdx}`,
+        number: qNum,
+        partLabel,
+        prompt: q?.prompt || q?.noticeText || `Câu hỏi số ${qNum}`,
+        userAnswer: userDisplay,
+        correctAnswer: correctDisplay,
+        isCorrect,
+        score: isCorrect ? pointPerQuestion : 0,
+        maxScore: pointPerQuestion,
+        explanation,
+      });
+    });
+  });
+
+  return { correctCount, totalCount, items };
+}
+
 async function gradeSpeakingPart({ partLabel, audioInfo, prompts, apiKey }) {
   if (!audioInfo?.recorded || !audioInfo?.base64 || (audioInfo?.durationSec || 0) < 3) {
     return {
@@ -19,7 +78,10 @@ async function gradeSpeakingPart({ partLabel, audioInfo, prompts, apiKey }) {
       max: 10.0,
       criteria: [
         { label: "Trả lời đúng trọng tâm & phát triển ý", detail: "Không ghi nhận lời nói hợp lệ." },
-        { label: "Độ trôi chảy & thời lượng nói", detail: `Thời lượng: ${audioInfo?.durationSec || 0}s (quá ngắn hoặc im lặng).` },
+        {
+          label: "Độ trôi chảy & thời lượng nói",
+          detail: `Thời lượng: ${audioInfo?.durationSec || 0}s (quá ngắn hoặc im lặng).`,
+        },
         { label: "Từ vựng, ngữ pháp & phát âm", detail: "Không có dữ liệu âm thanh để đánh giá." },
       ],
       reason: `Đạt 0.0/10.0 điểm vì chưa thu âm hoặc thời lượng nói ở ${partLabel} dưới 3 giây.`,
@@ -72,9 +134,18 @@ Trả về JSON thuần (không markdown):
         score,
         max: 10.0,
         criteria: [
-          { label: "Trả lời đúng trọng tâm & phát triển ý", detail: parsed.contentReason || "Đã nghe bài nói." },
-          { label: "Độ trôi chảy & thời lượng nói", detail: parsed.fluencyReason || `Thời lượng: ${audioInfo.durationSec}s.` },
-          { label: "Từ vựng, ngữ pháp & phát âm", detail: parsed.languageReason || "Đã đánh giá ngôn ngữ và phát âm." },
+          {
+            label: "Trả lời đúng trọng tâm & phát triển ý",
+            detail: parsed.contentReason || "Đã nghe bài nói.",
+          },
+          {
+            label: "Độ trôi chảy & thời lượng nói",
+            detail: parsed.fluencyReason || `Thời lượng: ${audioInfo.durationSec}s.`,
+          },
+          {
+            label: "Từ vựng, ngữ pháp & phát âm",
+            detail: parsed.languageReason || "Đã đánh giá ngôn ngữ và phát âm.",
+          },
         ],
         reason: parsed.overallReason || `Đạt ${score.toFixed(1)}/10.0 điểm cho ${partLabel}.`,
       };
@@ -89,9 +160,15 @@ Trả về JSON thuần (không markdown):
     score: fallbackScore,
     max: 10.0,
     criteria: [
-      { label: "Trả lời đúng trọng tâm & phát triển ý", detail: "Chấm theo thời lượng nói (chưa gắn GEMINI_API_KEY)." },
+      {
+        label: "Trả lời đúng trọng tâm & phát triển ý",
+        detail: "Chấm theo thời lượng nói (chưa gắn GEMINI_API_KEY).",
+      },
       { label: "Độ trôi chảy & thời lượng nói", detail: `Thời lượng ghi âm: ${sec} giây.` },
-      { label: "Từ vựng, ngữ pháp & phát âm", detail: "Cần gắn GEMINI_API_KEY để AI nghe phát âm và từ vựng trực tiếp." },
+      {
+        label: "Từ vựng, ngữ pháp & phát âm",
+        detail: "Cần gắn GEMINI_API_KEY để AI nghe phát âm và từ vựng trực tiếp.",
+      },
     ],
     reason: `Đạt ${fallbackScore.toFixed(1)}/10.0 điểm dựa trên thời lượng ghi âm ${sec} giây ở ${partLabel}.`,
   };
@@ -103,37 +180,43 @@ export async function POST(req) {
     const { candidate, exam, answers, speakingAudioStats, tabSwitches } = body;
     const apiKey = process.env.GEMINI_API_KEY;
 
-    // 1. Listening: 20 câu x 1.0đ = 20đ
-    let lCorrect = 0;
-    let lTotal = 0;
-    (exam.sections.listening || []).forEach((part) => {
-      (part.questions || []).forEach((q) => {
-        lTotal += 1;
-        if (q.correctAnswer && answers[q.id] === q.correctAnswer) lCorrect += 1;
-      });
+    // 1. Listening: 20 câu x 1.0đ = 20đ + đáp án & lời giải
+    const {
+      correctCount: lCorrect,
+      totalCount: lTotal,
+      items: listeningItems,
+    } = buildObjectiveReview({
+      sections: exam?.sections?.listening || [],
+      answers: answers || {},
+      pointPerQuestion: 1.0,
+      skillName: "Listening",
     });
     const listeningScore = roundHalf(lCorrect * 1.0, 20);
 
-    // 2. Reading: 20 câu x 1.5đ = 30đ
-    let rCorrect = 0;
-    let rTotal = 0;
-    (exam.sections.reading || []).forEach((part) => {
-      (part.questions || []).forEach((q) => {
-        rTotal += 1;
-        if (q.correctAnswer && answers[q.id] === q.correctAnswer) rCorrect += 1;
-      });
+    // 2. Reading: 20 câu x 1.5đ = 30đ + đáp án & lời giải
+    const {
+      correctCount: rCorrect,
+      totalCount: rTotal,
+      items: readingItems,
+    } = buildObjectiveReview({
+      sections: exam?.sections?.reading || [],
+      answers: answers || {},
+      pointPerQuestion: 1.5,
+      skillName: "Reading",
     });
     const readingScore = roundHalf(rCorrect * 1.5, 30);
 
     // 3. Writing Part 1: 5 câu x 2.0đ = 10đ
-    const rewritePart = (exam.sections.writing || []).find((p) => p.type === "rewrite");
+    const rewritePart = (exam?.sections?.writing || []).find((p) => p.type === "rewrite");
     const w1Questions = rewritePart?.questions || [];
     let w1Correct = 0;
 
     const part1Items = w1Questions.map((q) => {
-      const rawUser = (answers[q.id] || "").trim();
+      const rawUser = (answers?.[q.id] || "").trim();
       const userNorm = normalizeText(rawUser);
-      const validList = [q.sampleAnswer, ...(q.acceptedAnswers || [])].map(normalizeText);
+      const validList = [q.sampleAnswer, ...(q.acceptedAnswers || [])]
+        .filter(Boolean)
+        .map(normalizeText);
       const isCorrect = Boolean(userNorm) && validList.includes(userNorm);
       if (isCorrect) w1Correct += 1;
 
@@ -156,9 +239,9 @@ export async function POST(req) {
     const writingPart1Score = roundHalf(w1Correct * 2.0, 10);
 
     // 4. Writing Part 2: tối đa 20đ + 4 tiêu chí
-    const essayPart = (exam.sections.writing || []).find((p) => p.type === "essay");
+    const essayPart = (exam?.sections?.writing || []).find((p) => p.type === "essay");
     const essayId = essayPart?.question?.id || "w2_q6";
-    const essayText = (answers[essayId] || "").trim();
+    const essayText = (answers?.[essayId] || "").trim();
     const wordCount = essayText ? essayText.split(/\s+/).length : 0;
 
     let writingPart2Score = 0;
@@ -215,10 +298,30 @@ Trả về JSON thuần:
           const c4 = roundHalf(parsed.grammarAndMechanics?.score, 5.5);
 
           writingCriteria = [
-            { name: "Hoàn thành yêu cầu & đủ ý bắt buộc", score: c1, max: 5.0, reason: parsed.taskAchievement?.reason || "" },
-            { name: "Độ dài từ (35-45 từ) & bố cục email", score: c2, max: 4.0, reason: parsed.lengthAndFormat?.reason || "" },
-            { name: "Từ vựng & cách diễn đạt B1", score: c3, max: 5.5, reason: parsed.vocabulary?.reason || "" },
-            { name: "Ngữ pháp, chính tả & dấu câu", score: c4, max: 5.5, reason: parsed.grammarAndMechanics?.reason || "" },
+            {
+              name: "Hoàn thành yêu cầu & đủ ý bắt buộc",
+              score: c1,
+              max: 5.0,
+              reason: parsed.taskAchievement?.reason || "",
+            },
+            {
+              name: "Độ dài từ (35-45 từ) & bố cục email",
+              score: c2,
+              max: 4.0,
+              reason: parsed.lengthAndFormat?.reason || "",
+            },
+            {
+              name: "Từ vựng & cách diễn đạt B1",
+              score: c3,
+              max: 5.5,
+              reason: parsed.vocabulary?.reason || "",
+            },
+            {
+              name: "Ngữ pháp, chính tả & dấu câu",
+              score: c4,
+              max: 5.5,
+              reason: parsed.grammarAndMechanics?.reason || "",
+            },
           ];
           writingPart2Score = roundHalf(c1 + c2 + c3 + c4, 20.0);
           writingSummaryReason = parsed.overallReason || `Đạt ${writingPart2Score.toFixed(1)}/20.0 điểm.`;
@@ -232,10 +335,30 @@ Trả về JSON thuần:
         const c3 = 3.5;
         const c4 = 3.0;
         writingCriteria = [
-          { name: "Hoàn thành yêu cầu & đủ ý bắt buộc", score: c1, max: 5.0, reason: "Chấm ước lượng khi chưa gắn GEMINI_API_KEY." },
-          { name: "Độ dài từ (35-45 từ) & bố cục email", score: c2, max: 4.0, reason: `Bài dài ${wordCount} từ (mục tiêu 35-45 từ).` },
-          { name: "Từ vựng & cách diễn đạt B1", score: c3, max: 5.5, reason: "Chấm ước lượng khi chưa gắn GEMINI_API_KEY." },
-          { name: "Ngữ pháp, chính tả & dấu câu", score: c4, max: 5.5, reason: "Chấm ước lượng khi chưa gắn GEMINI_API_KEY." },
+          {
+            name: "Hoàn thành yêu cầu & đủ ý bắt buộc",
+            score: c1,
+            max: 5.0,
+            reason: "Chấm ước lượng khi chưa gắn GEMINI_API_KEY.",
+          },
+          {
+            name: "Độ dài từ (35-45 từ) & bố cục email",
+            score: c2,
+            max: 4.0,
+            reason: `Bài dài ${wordCount} từ (mục tiêu 35-45 từ).`,
+          },
+          {
+            name: "Từ vựng & cách diễn đạt B1",
+            score: c3,
+            max: 5.5,
+            reason: "Chấm ước lượng khi chưa gắn GEMINI_API_KEY.",
+          },
+          {
+            name: "Ngữ pháp, chính tả & dấu câu",
+            score: c4,
+            max: 5.5,
+            reason: "Chấm ước lượng khi chưa gắn GEMINI_API_KEY.",
+          },
         ];
         writingPart2Score = roundHalf(c1 + c2 + c3 + c4, 20.0);
         writingSummaryReason = `Điểm ước lượng ${writingPart2Score.toFixed(1)}/20.0 (${wordCount} từ).`;
@@ -245,7 +368,7 @@ Trả về JSON thuần:
     const writingScore = roundHalf(writingPart1Score + writingPart2Score, 30);
 
     // 5. Speaking: 2 part x 10đ = 20đ (nghe audio thật)
-    const spParts = exam.sections.speaking || [];
+    const spParts = exam?.sections?.speaking || [];
     const [sp1, sp2] = await Promise.all([
       gradeSpeakingPart({
         partLabel: "Speaking Part 1",
@@ -275,8 +398,18 @@ Trả về JSON thuần:
     const status = isPassed ? "ĐẠT B1" : "KHÔNG ĐẠT B1";
 
     const resultPayload = {
-      listening: { score: listeningScore, max: 20, detail: `${lCorrect}/${lTotal || 20} câu × 1.0đ` },
-      reading: { score: readingScore, max: 30, detail: `${rCorrect}/${rTotal || 20} câu × 1.5đ` },
+      listening: {
+        score: listeningScore,
+        max: 20,
+        detail: `${lCorrect}/${lTotal || 20} câu × 1.0đ`,
+        items: listeningItems,
+      },
+      reading: {
+        score: readingScore,
+        max: 30,
+        detail: `${rCorrect}/${rTotal || 20} câu × 1.5đ`,
+        items: readingItems,
+      },
       writing: {
         score: writingScore,
         max: 30,
