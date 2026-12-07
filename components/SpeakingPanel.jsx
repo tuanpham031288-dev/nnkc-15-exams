@@ -278,13 +278,42 @@ export default function SpeakingPanel({
   }
 
   if (phase === "prep") {
-    const prepLabel =
-      partIdx === 0 ? "THÍ SINH CÓ 10s ĐỂ CHUẨN BỊ" : "THÍ SINH CÓ 1 PHÚT (60s) ĐỂ CHUẨN BỊ";
+    const prepBannerText =
+      partIdx === 0
+        ? "THÍ SINH CÓ 10s ĐỂ CHUẨN BỊ — CHỨC NĂNG GHI ÂM ĐANG TẮT"
+        : "THÍ SINH CÓ 1 PHÚT (60s) ĐỂ CHUẨN BỊ — CHỨC NĂNG GHI ÂM ĐANG TẮT";
+
     return (
-      <div className="h-full bg-white p-8 flex flex-col items-center justify-center text-center">
-        <div className="text-sm font-bold text-[#21669c] mb-1">{currentPart.title}</div>
-        <div className="text-2xl font-bold text-[#1f2933] mb-3">{prepLabel}</div>
-        <div className="text-5xl font-bold text-[#d9483b]">{formatSec(countdown)}</div>
+      <div className="h-full bg-[#f4f6f8] p-6 overflow-y-auto">
+        <div className="max-w-4xl mx-auto">
+          <div className="mb-6 border border-[#cbd2d9] bg-white rounded overflow-hidden">
+            <div className="bg-[#243b53] text-white text-sm font-semibold px-4 py-2 flex items-center justify-between">
+              <span>{prepBannerText}</span>
+              <span className="text-xl font-bold text-[#ff7b6b]">{formatSec(countdown)}</span>
+            </div>
+            <div className="px-4 py-2 bg-[#f0f4f8] text-xs text-[#334e68] border-t border-[#d9e2ec]">
+              Đọc kỹ đề bài và câu hỏi bên dưới trước khi hệ thống tự động mở chức năng ghi âm.
+            </div>
+          </div>
+
+          <div className="bg-white border border-[#cbd2d9] rounded p-5 text-sm text-[#1f2933] space-y-2.5">
+            <div className="font-bold text-base text-[#102a43] pb-2 border-b border-[#e4e7eb]">
+              {currentPart.title}
+            </div>
+            {currentPart.prompt && (
+              <p className="text-[14px] leading-6 text-[#1f2933] font-medium">
+                {currentPart.prompt}
+              </p>
+            )}
+            <div className="space-y-2 pt-1">
+              {currentPart.questions.map((q, idx) => (
+                <div key={idx} className="pl-2 text-[14px] leading-6">
+                  {q}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
       </div>
     );
   }
@@ -326,6 +355,7 @@ export default function SpeakingPanel({
 
           <div className="text-sm text-[#1f2933] space-y-2">
             <div className="font-bold">{currentPart.title}</div>
+            {currentPart.prompt && <div className="font-medium">{currentPart.prompt}</div>}
             {currentPart.questions.map((q, idx) => (
               <div key={idx} className="pl-2">
                 {q}
