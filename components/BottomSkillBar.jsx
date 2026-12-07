@@ -1,74 +1,88 @@
 "use client";
 
-const SECTIONS = [
-  { key: "listening", label: "Listening 25'", parts: ["Part 1", "Part 2", "Part 3"] },
-  { key: "reading", label: "Reading 45'", parts: ["Part 1", "Part 2", "Part 3"] },
-  { key: "writing", label: "Writing 30'", parts: ["Part 1", "Part 2"] },
-  { key: "speaking", label: "Speaking 15'", parts: ["Speaking"] },
+const SKILLS = [
+  { key: "listening", label: "Listening", parts: [0, 1, 2] },
+  { key: "reading", label: "Reading", parts: [0, 1, 2] },
+  { key: "writing", label: "Writing", parts: [0, 1] },
+  { key: "speaking", label: "Speaking", parts: [0] },
 ];
+
+const SKILL_ORDER = ["listening", "reading", "writing", "speaking"];
 
 export default function BottomSkillBar({
   activeSection,
   activePartIndex,
+  highestSkillIndex = 0,
+  canNavigateToSection,
   onSelectPart,
   onNextPart,
   onSave,
 }) {
   return (
-    <footer className="h-[48px] bg-[#e4e8ec] border-t border-[#c5cdd4] flex items-center justify-between px-2.5 gap-2 shrink-0">
-      <div className="flex items-center gap-2 overflow-x-auto">
-        {SECTIONS.map((sec) => {
-          const isSecActive = activeSection === sec.key;
+    <footer className="bg-[#e4e7eb] border-t border-[#cbd2d9] px-3 py-2 flex items-center justify-between gap-2 overflow-x-auto">
+      <div className="flex items-center gap-3">
+        {SKILLS.map((skill, sIdx) => {
+          const isLocked =
+            typeof canNavigateToSection === "function"
+              ? !canNavigateToSection(skill.key)
+              : sIdx < highestSkillIndex;
+
           return (
             <div
-              key={sec.key}
-              className="flex items-center border border-[#7b8794] bg-white rounded-[2px] overflow-hidden shrink-0"
+              key={skill.key}
+              className={`flex items-center gap-1 ${isLocked ? "opacity-50" : ""}`}
             >
-              <div className="px-2.5 py-1 text-[11px] font-bold leading-tight text-center bg-[#52606d] text-white border-r border-[#7b8794]">
-                <div>{sec.label.split(" ")[0]}</div>
-                <div>{sec.label.split(" ")[1]}</div>
-              </div>
-
-              <div className="flex items-center">
-                {sec.parts.map((partLabel, idx) => {
-                  const isCurrent = isSecActive && activePartIndex === idx;
-                  return (
-                    <button
-                      key={partLabel}
-                      type="button"
-                      onClick={() => onSelectPart(sec.key, idx)}
-                      className={`px-3 py-2 text-[11px] font-medium border-r last:border-r-0 border-[#cbd2d9] cursor-pointer ${
-                        isCurrent
-                          ? "bg-[#d9483b] text-white font-bold"
-                          : "bg-white text-[#1f2933] hover:bg-[#f0f4f8]"
-                      }`}
-                    >
-                      {partLabel}
-                    </button>
-                  );
-                })}
-              </div>
+              <span
+                className={`text-xs font-bold mr-1 ${
+                  isLocked ? "text-[#7b8794]" : "text-[#102a43]"
+                }`}
+              >
+                {skill.label}
+                {isLocked ? " (Đã khóa)" : ""}:
+              </span>
+              {skill.parts.map((pIdx) => {
+                const isCurrent = activeSection === skill.key && activePartIndex === pIdx;
+                return (
+                  <button
+                    key={`${skill.key}-${pIdx}`}
+                    type="button"
+                    disabled={isLocked}
+                    onClick={() => onSelectPart?.(skill.key, pIdx)}
+                    className={`px-2.5 py-1 text-xs font-semibold rounded border transition ${
+                      isLocked
+                        ? "bg-[#d9e2ec] text-[#829ab1] border-[#bcccdc] cursor-not-allowed"
+                        : isCurrent
+                        ? "bg-[#21669c] text-white border-[#21669c] cursor-pointer"
+                        : "bg-white text-[#1f2933] border-[#cbd2d9] hover:bg-[#f0f4f8] cursor-pointer"
+                    }`}
+                  >
+                    Part {pIdx + 1}
+                  </button>
+                );
+              })}
             </div>
           );
         })}
+      </div>
 
+      <div className="flex items-center gap-2 shrink-0">
+        {typeof onSave === "function" && (
+          <button
+            type="button"
+            onClick={onSave}
+            className="px-3 py-1 text-xs font-bold rounded bg-white text-[#102a43] border border-[#9fb3c8] hover:bg-[#f0f4f8] cursor-pointer"
+          >
+            Lưu bài
+          </button>
+        )}
         <button
           type="button"
           onClick={onNextPart}
-          title="Phần tiếp theo"
-          className="w-[30px] h-[30px] rounded-full bg-[#1c8adb] text-white font-bold text-base inline-flex items-center justify-center cursor-pointer shrink-0"
+          className="px-3.5 py-1 text-xs font-bold rounded bg-[#21669c] text-white hover:bg-[#195280] cursor-pointer"
         >
-          &gt;
+          Tiếp theo →
         </button>
       </div>
-
-      <button
-        type="button"
-        onClick={onSave}
-        className="bg-[#dc4c3e] hover:bg-[#c23b2e] text-white font-bold text-xs rounded-full px-3.5 py-1.5 cursor-pointer shrink-0"
-      >
-        LƯU BÀI
-      </button>
     </footer>
   );
 }
