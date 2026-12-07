@@ -13,6 +13,13 @@ import { EXAMS } from "../data/exams";
 
 const SKILL_FLOW = ["listening", "reading", "writing", "speaking"];
 
+const SKILL_LABELS = {
+  listening: "kỹ năng Listening",
+  reading: "kỹ năng Reading",
+  writing: "kỹ năng Writing",
+  speaking: "kỹ năng Speaking",
+};
+
 const ORDER = [
   { section: "listening", partIndex: 0 },
   { section: "listening", partIndex: 1 },
@@ -42,6 +49,13 @@ export default function ExamPortalPage() {
   const [examResult, setExamResult] = useState(null);
   const [submissions, setSubmissions] = useState([]);
 
+  // Modal cảnh báo chuyển Part / Kỹ năng khi chưa làm đủ hoặc chuyển kỹ năng
+  const [transitionModal, setTransitionModal] = useState(null);
+
+  // Chống phát tán đề: che nội dung khi rời tab / nhấn PrintScreen / nghi ngờ chụp màn hình
+  const [privacyShield, setPrivacyShield] = useState(false);
+  const [securityNotice, setSecurityNotice] = useState("");
+
   const exam = EXAMS[candidate?.examId] || EXAMS["test-01"];
 
   useEffect(() => {
@@ -53,12 +67,88 @@ export default function ExamPortalPage() {
   }, [step]);
 
   useEffect(() => {
-    if (step !== "exam") return;
-    const onVisChange = () => {
-      if (document.hidden) setTabSwitches((prev) => prev + 1);
+    if (step !== "exam") {
+      setPrivacyShield(false);
+      return;
+    }
+
+    const triggerShield = (msg) => {
+      setPrivacyShield(true);
+      setSecurityNotice(
+        msg || "Phát hiện thao tác rời màn hình hoặc chụp/sao chép đề thi. Nội dung tạm ẩn để bảo vệ đề."
+      );
     };
+
+    const onVisChange = () => {
+      if (document.hidden) {
+        setTabSwitches((prev) => prev + 1);
+        triggerShield("Bạn đã chuyển sang cửa sổ/tab khác. Đề thi tạm ẩn để chống phát tán.");
+      } else {
+        setTimeout(() => setPrivacyShield(false), 700);
+      }
+    };
+
+    const onWindowBlur = () => {
+      triggerShield("Cửa sổ làm bài mất tiêu điểm. Nội dung tạm ẩn để bảo vệ đề thi.");
+    };
+
+    const onWindowFocus = () => {
+      setTimeout(() => setPrivacyShield(false), 500);
+    };
+
+    const onContextMenu = (e) => {
+      e.preventDefault();
+      setSecurityNotice("Đã tắt chuột phải trong khu vực làm bài để chống sao chép/lưu đề.");
+    };
+
+    const onCopyOrCut = (e) => {
+      e.preventDefault();
+      triggerShield("Đã chặn thao tác sao chép/cắt nội dung đề thi.");
+      setTimeout(() => setPrivacyShield(false), 1200);
+    };
+
+    const onKeyDown = (e) => {
+      const key = String(e.key || "").toLowerCase();
+      const isPrintScreen = e.key === "PrintScreen" || e.keyCode === 44;
+      const isBlockedCombo =
+        (e.ctrlKey || e.metaKey) &&
+        ["c", "x", "s", "p", "u", "a"].includes(key) ||
+        ((e.ctrlKey || e.metaKey) && e.shiftKey && ["i", "j", "c", "s"].includes(key)) ||
+        e.key === "F12";
+
+      if (isPrintScreen) {
+        e.preventDefault();
+        triggerShield("Đã phát hiện phím chụp màn hình (PrintScreen). Nội dung đề thi tạm ẩn.");
+        if (navigator.clipboard?.writeText) {
+          navigator.clipboard.writeText("").catch(() => {});
+        }
+        setTimeout(() => setPrivacyShield(false), 2000);
+        return;
+      }
+
+      if (isBlockedCombo) {
+        e.preventDefault();
+        setSecurityNotice("Phím tắt sao chép, lưu trang, in hoặc mở công cụ kiểm tra đã bị khóa trong khi thi.");
+      }
+    };
+
     document.addEventListener("visibilitychange", onVisChange);
-    return () => document.removeEventListener("visibilitychange", onVisChange);
+    window.addEventListener("blur", onWindowBlur);
+    window.addEventListener("focus", onWindowFocus);
+    document.addEventListener("contextmenu", onContextMenu);
+    document.addEventListener("copy", onCopyOrCut);
+    document.addEventListener("cut", onCopyOrCut);
+    window.addEventListener("keydown", onKeyDown, true);
+
+    return () => {
+      document.removeEventListener("visibilitychange", onVisChange);
+      window.removeEventListener("blur", onWindowBlur);
+      window.removeEventListener("focus", onWindowFocus);
+      document.removeEventListener("contextmenu", onContextMenu);
+      document.removeEventListener("copy", onCopyOrCut);
+      document.removeEventListener("cut", onCopyOrCut);
+      window.removeEventListener("keydown", onKeyDown, true);
+    };
   }, [step]);
 
   const currentPart = useMemo(() => {
@@ -120,6 +210,9 @@ export default function ExamPortalPage() {
             part2: { recorded: false, durationSec: 0, base64: "", mimeType: "audio/webm" },
           });
           setTabSwitches(0);
+          setTransitionModal(null);
+          setPrivacyShield(false);
+          setSecurityNotice("");
           setTimeLeftSec(25 * 60);
           setStep("exam");
         }}
@@ -148,12 +241,48 @@ export default function ExamPortalPage() {
     return targetIdx >= highestSkillIndex;
   };
 
+  const applyNavigation = (targetSec, targetPartIdx) => {
+    const targetSkillIdx = SKILL_FLOW.indexOf(targetSec);
+    if (targetSkillIdx === -1 || targetSkillIdx < highestSkillIndex) return;
+    setHighestSkillIndex((prev) => Math.max(prev, targetSkillIdx));
+    setActiveSection(targetSec);
+    setActivePartIndex(targetPartIdx);
+    setTransitionModal(null);
+  };
+
+  const requestNavigation = (targetSec, targetPartIdx) => {
+    if (targetSec === activeSection && targetPartIdx === activePartIndex) return;
+
+    const targetSkillIdx = SKILL_FLOW.indexOf(targetSec);
+    if (targetSkillIdx === -1 || targetSkillIdx < highestSkillIndex) return;
+
+    const currentPartLabel = `Part ${activePartIndex + 1}`;
+    const isIncomplete = totalCount > 0 && answeredCount < totalCount;
+    const isMovingToNewSkill = targetSec !== activeSection;
+
+    const targetLabel = isMovingToNewSkill
+      ? SKILL_LABELS[targetSec] || targetSec.toUpperCase()
+      : `Part ${targetPartIdx + 1}`;
+
+    if (isIncomplete || isMovingToNewSkill) {
+      setTransitionModal({
+        targetSec,
+        targetPartIdx,
+        currentPartLabel,
+        targetLabel,
+        answeredCount,
+        totalCount,
+        isIncomplete,
+        isMovingToNewSkill,
+      });
+      return;
+    }
+
+    applyNavigation(targetSec, targetPartIdx);
+  };
+
   const handleSelectPart = (sec, idx) => {
-    const targetIdx = SKILL_FLOW.indexOf(sec);
-    if (targetIdx === -1 || targetIdx < highestSkillIndex) return;
-    setHighestSkillIndex((prev) => Math.max(prev, targetIdx));
-    setActiveSection(sec);
-    setActivePartIndex(idx);
+    requestNavigation(sec, idx);
   };
 
   const handleSelectOption = (qId, val) => {
@@ -169,9 +298,7 @@ export default function ExamPortalPage() {
       const nextSkillIdx = SKILL_FLOW.indexOf(next.section);
       if (nextSkillIdx < highestSkillIndex) continue;
       if (next.section === "speaking" || (exam.sections[next.section] || [])[next.partIndex]) {
-        setHighestSkillIndex((prev) => Math.max(prev, nextSkillIdx));
-        setActiveSection(next.section);
-        setActivePartIndex(next.partIndex);
+        requestNavigation(next.section, next.partIndex);
         break;
       }
     }
@@ -216,8 +343,15 @@ export default function ExamPortalPage() {
     }
   };
 
+  const watermarkText = `${candidate?.fullName || "Thí sinh"} • SBD: ${candidate?.sbd || "---"} • ${
+    candidate?.username || ""
+  }`;
+
   return (
-    <div className="h-screen flex flex-col justify-between bg-[#f1f3f5]">
+    <div
+      className="h-screen flex flex-col justify-between bg-[#f1f3f5] select-none relative"
+      onDragStart={(e) => e.preventDefault()}
+    >
       <TopExamBar
         candidateName={candidate.fullName}
         timeLeftSec={timeLeftSec}
@@ -228,7 +362,43 @@ export default function ExamPortalPage() {
         isGrading={isGrading}
       />
 
-      <main className="flex-1 overflow-hidden">
+      {securityNotice && (
+        <div className="bg-[#fff5f5] border-b border-[#feb2b2] px-4 py-1 text-[11px] font-medium text-[#c53030] flex items-center justify-between">
+          <span>{securityNotice}</span>
+          <button
+            type="button"
+            onClick={() => setSecurityNotice("")}
+            className="underline font-bold ml-4 cursor-pointer"
+          >
+            Đóng
+          </button>
+        </div>
+      )}
+
+      <main className="flex-1 overflow-hidden relative">
+        {/* Watermark chống chụp/phát tán tài liệu */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 z-10 overflow-hidden opacity-[0.06] grid grid-cols-3 gap-12 p-6 -rotate-12 select-none"
+        >
+          {Array.from({ length: 12 }).map((_, idx) => (
+            <div
+              key={idx}
+              className="flex items-center justify-center text-sm font-extrabold tracking-wider text-[#102a43] whitespace-nowrap"
+            >
+              {watermarkText}
+            </div>
+          ))}
+        </div>
+
+        {/* Lớp che tạm thời khi rời tab / nhấn PrintScreen */}
+        {privacyShield && (
+          <div className="absolute inset-0 z-30 bg-[#102a43]/95 text-white flex flex-col items-center justify-center p-6 text-center">
+            <div className="text-lg font-bold mb-2">BẢO VỆ ĐỀ THI ĐANG HOẠT ĐỘNG</div>
+            <p className="text-xs text-[#d9e2ec] max-w-md">{securityNotice}</p>
+          </div>
+        )}
+
         {activeSection === "speaking" ? (
           <SpeakingPanel
             speakingParts={exam.sections.speaking}
@@ -367,6 +537,53 @@ export default function ExamPortalPage() {
         onNextPart={handleNextPart}
         onSave={handleSave}
       />
+
+      {/* Modal cảnh báo khi chưa trả lời hết câu hỏi hoặc chuyển sang kỹ năng mới */}
+      {transitionModal && (
+        <div className="fixed inset-0 z-40 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white border border-[#cbd2d9] rounded-md shadow-xl max-w-md w-full p-6 text-center space-y-4">
+            {transitionModal.isIncomplete && (
+              <div className="text-sm font-bold text-[#d9483b]">
+                Bạn chưa trả lời hết câu hỏi của {transitionModal.currentPartLabel}
+              </div>
+            )}
+
+            <div className="text-2xl font-extrabold text-[#d9483b]">
+              {transitionModal.answeredCount}/{transitionModal.totalCount}
+            </div>
+
+            <div className="text-base font-bold text-[#102a43]">
+              Bạn có muốn tiếp tục chuyển sang {transitionModal.targetLabel} ?
+            </div>
+
+            {transitionModal.isMovingToNewSkill && (
+              <p className="text-xs italic text-[#bf2600] leading-5">
+                Lưu ý: sau khi chuyển sang {transitionModal.targetLabel}, bạn sẽ không được điều chỉnh
+                kỹ năng trước đó nữa.
+              </p>
+            )}
+
+            <div className="flex items-center justify-center gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() =>
+                  applyNavigation(transitionModal.targetSec, transitionModal.targetPartIdx)
+                }
+                className="px-5 py-2 rounded bg-[#e53e3e] hover:bg-[#c53030] text-white text-xs font-bold cursor-pointer"
+              >
+                Đồng ý
+              </button>
+              <button
+                type="button"
+                onClick={() => setTransitionModal(null)}
+                className="px-5 py-2 rounded bg-[#319795] hover:bg-[#2c7a7b] text-white text-xs font-bold cursor-pointer"
+              >
+                Ở lại
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
