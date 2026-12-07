@@ -49,10 +49,10 @@ export default function ExamPortalPage() {
   const [examResult, setExamResult] = useState(null);
   const [submissions, setSubmissions] = useState([]);
 
-  // Modal cảnh báo chuyển Part / Kỹ năng khi chưa làm đủ hoặc chuyển kỹ năng
+  // Modal cảnh báo khi chưa trả lời hết câu hỏi hoặc chuyển sang kỹ năng mới
   const [transitionModal, setTransitionModal] = useState(null);
 
-  // Chống phát tán đề: che nội dung khi rời tab / nhấn PrintScreen / nghi ngờ chụp màn hình
+  // Chống phát tán đề: che nội dung khi rời tab / nhấn PrintScreen / sao chép
   const [privacyShield, setPrivacyShield] = useState(false);
   const [securityNotice, setSecurityNotice] = useState("");
 
@@ -111,8 +111,7 @@ export default function ExamPortalPage() {
       const key = String(e.key || "").toLowerCase();
       const isPrintScreen = e.key === "PrintScreen" || e.keyCode === 44;
       const isBlockedCombo =
-        (e.ctrlKey || e.metaKey) &&
-        ["c", "x", "s", "p", "u", "a"].includes(key) ||
+        ((e.ctrlKey || e.metaKey) && ["c", "x", "s", "p", "u", "a"].includes(key)) ||
         ((e.ctrlKey || e.metaKey) && e.shiftKey && ["i", "j", "c", "s"].includes(key)) ||
         e.key === "F12";
 
@@ -128,7 +127,9 @@ export default function ExamPortalPage() {
 
       if (isBlockedCombo) {
         e.preventDefault();
-        setSecurityNotice("Phím tắt sao chép, lưu trang, in hoặc mở công cụ kiểm tra đã bị khóa trong khi thi.");
+        setSecurityNotice(
+          "Phím tắt sao chép, lưu trang, in hoặc mở công cụ kiểm tra đã bị khóa trong khi thi."
+        );
       }
     };
 
@@ -430,9 +431,11 @@ export default function ExamPortalPage() {
               {currentPart.audioUrl && (
                 <audio controls src={currentPart.audioUrl} className="w-full my-2 h-8" />
               )}
-              {currentPart.notesTitle && (
+              {(currentPart.notesTitle || currentPart.notesLines) && (
                 <div className="mt-3 bg-white border border-[#cbd2d9] p-4 text-sm leading-7">
-                  <div className="text-center font-bold mb-2">{currentPart.notesTitle}</div>
+                  {currentPart.notesTitle && (
+                    <div className="text-center font-bold mb-2">{currentPart.notesTitle}</div>
+                  )}
                   {currentPart.notesLines?.map((line, idx) => (
                     <p key={idx} className="mb-2">
                       {line}
@@ -453,31 +456,54 @@ export default function ExamPortalPage() {
             </div>
 
             <div className="h-full overflow-y-auto p-4 bg-white">
-              {currentPart.questions.map((q) => (
-                <div key={q.id} className="mb-5 pb-3 border-b border-[#e4e7eb]">
-                  <div className="text-[13px] font-semibold text-[#1f2933] mb-2">
-                    <span className="text-[#52606d] mr-2">{q.number}.</span>
-                    {q.prompt}
+              {currentPart.questions.map((q) => {
+                const isNoteChoiceRow = Boolean(currentPart.notesLines);
+                return (
+                  <div
+                    key={q.id}
+                    className={
+                      isNoteChoiceRow
+                        ? "mb-4 pb-3 border-b border-[#e4e7eb] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2"
+                        : "mb-5 pb-3 border-b border-[#e4e7eb]"
+                    }
+                  >
+                    <div
+                      className={
+                        isNoteChoiceRow
+                          ? "text-[13px] font-semibold text-[#1f2933]"
+                          : "text-[13px] font-semibold text-[#1f2933] mb-2"
+                      }
+                    >
+                      <span className="text-[#52606d] mr-2">{q.number}.</span>
+                      {!isNoteChoiceRow && q.prompt}
+                    </div>
+
+                    <div
+                      className={
+                        isNoteChoiceRow
+                          ? "flex flex-wrap items-center gap-6"
+                          : "space-y-1.5 pl-4"
+                      }
+                    >
+                      {q.options.map((opt) => (
+                        <label
+                          key={opt.label}
+                          className="flex items-center gap-1.5 text-[13px] cursor-pointer whitespace-nowrap"
+                        >
+                          <input
+                            type="radio"
+                            name={q.id}
+                            checked={answers[q.id] === opt.label}
+                            onChange={() => handleSelectOption(q.id, opt.label)}
+                          />
+                          <span className="font-semibold">{opt.label}.</span>
+                          <span>{opt.text}</span>
+                        </label>
+                      ))}
+                    </div>
                   </div>
-                  <div className="space-y-1.5 pl-4">
-                    {q.options.map((opt) => (
-                      <label
-                        key={opt.label}
-                        className="flex items-center gap-2 text-[13px] cursor-pointer"
-                      >
-                        <input
-                          type="radio"
-                          name={q.id}
-                          checked={answers[q.id] === opt.label}
-                          onChange={() => handleSelectOption(q.id, opt.label)}
-                        />
-                        <span className="font-semibold">{opt.label}.</span>
-                        <span>{opt.text}</span>
-                      </label>
-                    ))}
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         ) : (
