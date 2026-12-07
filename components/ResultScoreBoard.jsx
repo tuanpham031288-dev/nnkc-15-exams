@@ -285,4 +285,25 @@ export default function ResultScoreBoard({ candidate, examTitle, result, onBackT
                     ))}
                   </ul>
 
-                  <div className="pt-
+                  <div className="pt-1 border-t border-[#f0f4f8] text-[11px] text-[#102a43]">
+                    <strong>Lý do mức điểm:</strong> {sp.reason}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={onBackToLogin}
+              className="px-6 py-2.5 rounded-full bg-[#21669c] hover:bg-[#195280] text-white text-xs font-bold cursor-pointer"
+            >
+              THOÁT VỀ MÀN HÌNH ĐĂNG NHẬP
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
