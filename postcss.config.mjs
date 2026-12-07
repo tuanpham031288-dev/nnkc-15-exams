@@ -1,9 +1,6 @@
-/** @type {import('next-load-config').default} */
-const config = {
+module.exports = {
   plugins: {
     tailwindcss: {},
     autoprefixer: {},
   },
 };
-
-export default config;
