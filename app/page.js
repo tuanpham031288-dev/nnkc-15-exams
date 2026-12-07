@@ -11,6 +11,8 @@ import ResultScoreBoard from "../components/ResultScoreBoard";
 import AdminDashboard from "../components/AdminDashboard";
 import { EXAMS } from "../data/exams";
 
+const SKILL_FLOW = ["listening", "reading", "writing", "speaking"];
+
 const ORDER = [
   { section: "listening", partIndex: 0 },
   { section: "listening", partIndex: 1 },
@@ -28,6 +30,7 @@ export default function ExamPortalPage() {
   const [candidate, setCandidate] = useState(null);
   const [activeSection, setActiveSection] = useState("listening");
   const [activePartIndex, setActivePartIndex] = useState(0);
+  const [highestSkillIndex, setHighestSkillIndex] = useState(0);
   const [answers, setAnswers] = useState({});
   const [speakingData, setSpeakingData] = useState({
     part1: { recorded: false, durationSec: 0, base64: "", mimeType: "audio/webm" },
@@ -110,6 +113,7 @@ export default function ExamPortalPage() {
         onStartExam={() => {
           setActiveSection("listening");
           setActivePartIndex(0);
+          setHighestSkillIndex(0);
           setAnswers({});
           setSpeakingData({
             part1: { recorded: false, durationSec: 0, base64: "", mimeType: "audio/webm" },
@@ -138,6 +142,20 @@ export default function ExamPortalPage() {
     );
   }
 
+  const canNavigateToSection = (targetSec) => {
+    const targetIdx = SKILL_FLOW.indexOf(targetSec);
+    if (targetIdx === -1) return false;
+    return targetIdx >= highestSkillIndex;
+  };
+
+  const handleSelectPart = (sec, idx) => {
+    const targetIdx = SKILL_FLOW.indexOf(sec);
+    if (targetIdx === -1 || targetIdx < highestSkillIndex) return;
+    setHighestSkillIndex((prev) => Math.max(prev, targetIdx));
+    setActiveSection(sec);
+    setActivePartIndex(idx);
+  };
+
   const handleSelectOption = (qId, val) => {
     setAnswers((prev) => ({ ...prev, [qId]: val }));
   };
@@ -148,7 +166,10 @@ export default function ExamPortalPage() {
     );
     for (let i = 1; i <= ORDER.length; i++) {
       const next = ORDER[(curPos + i) % ORDER.length];
+      const nextSkillIdx = SKILL_FLOW.indexOf(next.section);
+      if (nextSkillIdx < highestSkillIndex) continue;
       if (next.section === "speaking" || (exam.sections[next.section] || [])[next.partIndex]) {
+        setHighestSkillIndex((prev) => Math.max(prev, nextSkillIdx));
         setActiveSection(next.section);
         setActivePartIndex(next.partIndex);
         break;
@@ -340,10 +361,9 @@ export default function ExamPortalPage() {
       <BottomSkillBar
         activeSection={activeSection}
         activePartIndex={activePartIndex}
-        onSelectPart={(sec, idx) => {
-          setActiveSection(sec);
-          setActivePartIndex(idx);
-        }}
+        highestSkillIndex={highestSkillIndex}
+        canNavigateToSection={canNavigateToSection}
+        onSelectPart={handleSelectPart}
         onNextPart={handleNextPart}
         onSave={handleSave}
       />
