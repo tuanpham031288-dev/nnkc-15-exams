@@ -102,10 +102,14 @@ export default function WritingPanel({ part, answers, onChangeAnswer }) {
           className="border border-[#b8c2cc] bg-[#f8f9fa]"
           style={{ fontFamily: "Arial, sans-serif" }}
         >
-          <div className="px-3 py-2 border-b border-[#cbd2d9] bg-[#eef1f5]">
+          <div className="px-3 py-2 border-b border-[#cbd2d9] bg-[#eef1f5] flex items-center justify-between gap-4">
             <span className="text-[11px] font-bold text-[#d9483b] uppercase tracking-wide">
               LƯU Ý: NHẤP NÚT LƯU BÀI THƯỜNG XUYÊN!
             </span>
+            <div className="flex items-center gap-4 text-[11px] text-[#486581] shrink-0">
+              <span>characters: {charCount}</span>
+              <span>words: {wordCount}</span>
+            </div>
           </div>
 
           <textarea
@@ -115,11 +119,6 @@ export default function WritingPanel({ part, answers, onChangeAnswer }) {
             placeholder="Viết email của bạn tại đây..."
             className="w-full p-3 text-sm leading-6 text-[#1f2933] bg-transparent focus:outline-none focus:bg-white resize-y"
           />
-
-          <div className="px-3 py-1.5 border-t border-[#d9e2ec] bg-[#eef1f5] flex justify-end gap-4 text-[11px] text-[#486581]">
-            <span>characters: {charCount}</span>
-            <span>words: {wordCount}</span>
-          </div>
         </div>
       </div>
     </div>
