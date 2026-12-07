@@ -3,8 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 
 const PART_TIMINGS = [
-  { prepSec: 10, recordSec: 120 }, // Part 1: 10s chuẩn bị (tắt ghi âm) + 2 phút (120s) ghi âm
-  { prepSec: 60, recordSec: 240 }, // Part 2: 5 phút = 60s chuẩn bị (tắt ghi âm) + 240s (4 phút) ghi âm
+  { prepSec: 10, recordSec: 120, playbackSec: 20 },
+  { prepSec: 60, recordSec: 240, playbackSec: 20 },
 ];
 
 function formatSec(sec) {
@@ -21,7 +21,7 @@ export default function SpeakingPanel({
   onSpeakingRecorded,
   isGrading,
 }) {
-  const [phase, setPhase] = useState("intro60"); // "intro60" | "prep" | "recording" | "playback" | "done"
+  const [phase, setPhase] = useState("intro60"); // "intro60" | "prep" | "recording" | "playback20" | "done"
   const [partIdx, setPartIdx] = useState(0);
   const [countdown, setCountdown] = useState(60);
   const [waveBars, setWaveBars] = useState(Array(36).fill(4));
@@ -39,15 +39,16 @@ export default function SpeakingPanel({
       ? speakingParts.slice(0, 2)
       : [
           {
-            title: "Part 1: Social Interaction (10 điểm)",
+            title: "Part 1: Social Interaction (2')",
             questions: [
               "1. Where do you live?",
-              "2. How long have you lived there?",
-              "3. What do you enjoy doing on weekends?",
+              "2. How long have you live there?",
+              "3. What do you often do in your free time?",
+              "4. Have you got any plans for the next weekend?",
             ],
           },
           {
-            title: "Part 2: Topic Discussion (10 điểm)",
+            title: "Part 2: Topic Discussion (5')",
             questions: [
               "1. Describe a place you like to visit with friends or family.",
               "2. Why do you enjoy going there?",
@@ -108,11 +109,12 @@ export default function SpeakingPanel({
 
         if (phase === "recording") {
           stopLiveRecording();
-          setPhase("playback");
-          return 15;
+          const pbSec = (PART_TIMINGS[partIdx] || PART_TIMINGS[0]).playbackSec;
+          setPhase("playback20");
+          return pbSec;
         }
 
-        if (phase === "playback") {
+        if (phase === "playback20") {
           if (partIdx + 1 < partsList.length) {
             const nextIdx = partIdx + 1;
             const nextPrep = (PART_TIMINGS[nextIdx] || PART_TIMINGS[0]).prepSec;
@@ -245,7 +247,7 @@ export default function SpeakingPanel({
               BẠN ĐEO TAI NGHE ĐỂ LÀM BÀI THI NÓI
             </div>
             <div className="text-xs text-[#4a5568] mb-3">
-              GIAO DIỆN CHỜ CHUYỂN TỪ VIẾT SANG NÓI: CÒN {countdown}s (TỔNG 60s)
+              BẠN CÓ {countdown}s ĐỂ CHUẨN BỊ VÀ ĐỌC HƯỚNG DẪN BÊN PHẢI
             </div>
             <div className="text-5xl font-bold text-[#d9483b] mb-4">{countdown}s</div>
             <button
@@ -265,10 +267,10 @@ export default function SpeakingPanel({
 
           <div className="space-y-3 text-xs leading-6 text-[#1f2933]">
             <h3 className="text-xl font-semibold text-[#1f4e78] mb-2">LƯU Ý</h3>
-            <p>- BẠN ĐANG TRONG KỸ NĂNG NÓI (TỔNG 20 ĐIỂM).</p>
-            <p>- PART 1: 10s CHUẨN BỊ (TẮT GHI ÂM) → 2 PHÚT (120s) GHI ÂM.</p>
-            <p>- PART 2: TỔNG 5 PHÚT = 1 PHÚT (60s) CHUẨN BỊ (TẮT GHI ÂM) → 4 PHÚT (240s) GHI ÂM.</p>
-            <p>- NẾU KHÔNG NÓI HOẶC NÓI QUÁ NGẮN (&lt; 3 GIÂY), ĐIỂM PART ĐÓ SẼ LÀ 0.0.</p>
+            <p>- BẠN ĐANG TRONG KỸ NĂNG NÓI.</p>
+            <p>- TRONG THỜI GIAN 60 GIÂY THÍ SINH ĐEO TAI NGHE VÀ CHỈNH MIC (LƯU Ý MIC PHẢI SÁT MIỆNG).</p>
+            <p>- HỆ THỐNG SẼ TỰ ĐỘNG PHÁT CÂU HỎI VÀ THU ÂM BÀI NÓI CỦA THÍ SINH TUẦN TỰ CHO ĐẾN HẾT.</p>
+            <p>- TRONG QUÁ TRÌNH LÀM BÀI NÓI, KHÔNG THAO TÁC VỚI HỆ THỐNG BẰNG CHUỘT VÀ BÀN PHÍM.</p>
           </div>
         </div>
       </div>
@@ -276,38 +278,24 @@ export default function SpeakingPanel({
   }
 
   if (phase === "prep") {
-    const prepTotalLabel =
-      partIdx === 0 ? "10s CHUẨN BỊ (TẮT GHI ÂM)" : "1 PHÚT (60s) CHUẨN BỊ (TẮT GHI ÂM)";
+    const prepLabel =
+      partIdx === 0 ? "THÍ SINH CÓ 10s ĐỂ CHUẨN BỊ" : "THÍ SINH CÓ 1 PHÚT (60s) ĐỂ CHUẨN BỊ";
     return (
       <div className="h-full bg-white p-8 flex flex-col items-center justify-center text-center">
-        <div className="max-w-2xl w-full">
-          <div className="text-sm font-bold text-[#21669c] mb-1">{currentPart.title}</div>
-          <div className="inline-block bg-[#eef2f6] text-[#334e68] text-xs font-bold px-3 py-1 rounded mb-3">
-            CHỨC NĂNG GHI ÂM ĐANG TẮT — {prepTotalLabel}
-          </div>
-          <div className="text-5xl font-bold text-[#d9483b] mb-4">{formatSec(countdown)}</div>
-          <div className="text-left bg-[#f8fafc] border border-[#cbd2d9] p-4 rounded text-sm text-[#1f2933] space-y-1.5">
-            <div className="font-bold text-[#102a43] mb-1">Câu hỏi chuẩn bị trước:</div>
-            {currentPart.questions.map((q, idx) => (
-              <div key={idx} className="pl-2">
-                {q}
-              </div>
-            ))}
-          </div>
-        </div>
+        <div className="text-sm font-bold text-[#21669c] mb-1">{currentPart.title}</div>
+        <div className="text-2xl font-bold text-[#1f2933] mb-3">{prepLabel}</div>
+        <div className="text-5xl font-bold text-[#d9483b]">{formatSec(countdown)}</div>
       </div>
     );
   }
 
   if (phase === "recording") {
-    const recordTotalLabel = partIdx === 0 ? "2 phút (120s)" : "4 phút (240s)";
     return (
       <div className="h-full bg-white p-6 overflow-y-auto">
         <div className="max-w-4xl mx-auto">
           <div className="mb-6">
-            <div className="bg-[#9b0d3c] text-white text-sm font-semibold px-3 py-1.5 flex items-center justify-between">
-              <span>BÀI NÓI PART {partIdx + 1} ĐANG ĐƯỢC THU ÂM TRỰC TIẾP!</span>
-              <span className="text-xs font-mono">Thời lượng ghi âm: {recordTotalLabel}</span>
+            <div className="bg-[#9b0d3c] text-white text-sm font-semibold px-3 py-1.5">
+              BÀI NÓI SỐ {partIdx + 1} ĐANG ĐƯỢC THU ÂM TRỰC TIẾP!
             </div>
             <div className="bg-black h-12 px-3 flex items-end gap-1 pb-1">
               {waveBars.map((h, i) => (
@@ -323,15 +311,15 @@ export default function SpeakingPanel({
                 type="button"
                 onClick={() => {
                   stopLiveRecording();
-                  setPhase("playback");
-                  setCountdown(15);
+                  setPhase("playback20");
+                  setCountdown(currentTiming.playbackSec);
                 }}
                 className="bg-white/20 hover:bg-white/30 px-3 py-0.5 rounded font-bold cursor-pointer"
               >
                 DỪNG THU
               </button>
               <span className="italic text-[11px]">
-                (CHỈ BẤM DỪNG THU KHI ĐÃ HOÀN THÀNH BÀI TRẢ LỜI — Còn {formatSec(countdown)})
+                (CHỈ BẤM DỪNG THU KHI ĐÃ HOÀN THÀNH BÀI TRẢ LỜI CỦA MÌNH — Còn {formatSec(countdown)})
               </span>
             </div>
           </div>
@@ -349,11 +337,42 @@ export default function SpeakingPanel({
     );
   }
 
-  if (phase === "playback") {
+  if (phase === "playback20") {
     return (
       <div className="h-full bg-white p-8 flex flex-col items-center justify-center text-center">
         <p className="text-sm font-semibold text-[#1f2933] mb-3">
-          Bạn đang nghe lại bài nói Part {partIdx + 1} (Tự chuyển sau{" "}
-          <span className="text-[#d9483b] font-bold">{countdown} giây</span>)
+          Bạn đang nghe lại bài nói số {partIdx + 1} (Thời gian nghe lại tối đa:{" "}
+          <span className="text-[#d9483b] font-bold">{countdown} giây</span> trước khi tiếp tục phần thi tiếp theo)
         </p>
-        {audioUrl && <audio controls autoPlay src={audioUrl}
+        {audioUrl && <audio controls autoPlay src={audioUrl} className="mb-4 w-full max-w-md" />}
+        <button
+          type="button"
+          onClick={goNextSpeakingPart}
+          className="px-5 py-2 bg-[#d9483b] text-white text-xs font-bold rounded cursor-pointer"
+        >
+          THI TIẾP
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="h-full bg-white p-8 flex flex-col items-center justify-center text-center">
+      <h2 className="text-2xl font-bold text-[#1f2933] mb-3">
+        CHÚC MỪNG BẠN ĐÃ HOÀN THÀNH BÀI THI CỦA MÌNH.
+      </h2>
+      <p className="text-sm text-[#334e68] mb-5">
+        NHẤN VÀO NÚT{" "}
+        <button
+          type="button"
+          disabled={isGrading}
+          onClick={onFinishExam}
+          className="bg-[#dc4c3e] text-white text-xs font-bold px-3.5 py-1.5 rounded-full mx-1 cursor-pointer disabled:opacity-60"
+        >
+          {isGrading ? "ĐANG CHẤM ĐIỂM..." : "KẾT THÚC BÀI THI"}
+        </button>{" "}
+        ĐỂ XEM ĐIỂM CHI TIẾT TỪNG KỸ NĂNG VÀ KẾT QUẢ ĐẠT B1.
+      </p>
+    </div>
+  );
+}
