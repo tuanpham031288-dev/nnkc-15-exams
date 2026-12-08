@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import LoginScreen from "../components/LoginScreen";
 import MicCheckScreen from "../components/MicCheckScreen";
 import TopExamBar from "../components/TopExamBar";
@@ -32,8 +32,31 @@ const ORDER = [
   { section: "speaking", partIndex: 0 },
 ];
 
+function formatClozeParagraph(text = "", answers = {}, questions = []) {
+  const parts = String(text).split(/(\(\d+\)[\s._–—-]*)/g);
+  return parts.map((chunk, idx) => {
+    const match = chunk.match(/^\((\d+)\)/);
+    if (!match) return <span key={idx}>{chunk}</span>;
+    const num = Number(match[1]);
+    const q = (questions || []).find((item) => Number(item?.number) === num);
+    const chosen = q ? answers?.[q.id] : "";
+    return (
+      <span
+        key={idx}
+        className={`inline-flex items-center px-1.5 py-0.5 mx-0.5 rounded text-xs font-bold border ${
+          chosen
+            ? "bg-[#e6f4ea] text-[#137333] border-[#34a853]"
+            : "bg-[#fff8e6] text-[#9a6700] border-[#f2c94c]"
+        }`}
+      >
+        ({num}) {chosen ? `[${chosen}]` : "______"}
+      </span>
+    );
+  });
+}
+
 export default function ExamPortalPage() {
-  const [step, setStep] = useState("login"); // "login" | "miccheck" | "exam" | "result"
+  const [step, setStep] = useState("login");
   const [candidate, setCandidate] = useState(null);
   const [activeSection, setActiveSection] = useState("listening");
   const [activePartIndex, setActivePartIndex] = useState(0);
@@ -49,12 +72,11 @@ export default function ExamPortalPage() {
   const [examResult, setExamResult] = useState(null);
   const [submissions, setSubmissions] = useState([]);
 
-  // Modal cảnh báo khi chưa trả lời hết câu hỏi hoặc chuyển sang kỹ năng mới
   const [transitionModal, setTransitionModal] = useState(null);
-
-  // Chống phát tán đề: che nội dung khi rời tab / nhấn PrintScreen / sao chép
   const [privacyShield, setPrivacyShield] = useState(false);
   const [securityNotice, setSecurityNotice] = useState("");
+  const [saveToast, setSaveToast] = useState("");
+  const internalActionRef = useRef(false);
 
   const exam = EXAMS[candidate?.examId] || EXAMS["test-01"];
 
@@ -75,53 +97,38 @@ export default function ExamPortalPage() {
     const triggerShield = (msg) => {
       setPrivacyShield(true);
       setSecurityNotice(
-        msg || "Phát hiện thao tác rời màn hình hoặc chụp/sao chép đề thi. Nội dung tạm ẩn để bảo vệ đề."
+        msg || "Nội dung đề thi tạm ẩn để bảo vệ đề."
       );
     };
 
     const onVisChange = () => {
+      if (internalActionRef.current) return;
       if (document.hidden) {
         setTabSwitches((prev) => prev + 1);
-        triggerShield("Bạn đã chuyển sang cửa sổ/tab khác. Đề thi tạm ẩn để chống phát tán.");
+        triggerShield("Bạn đã chuyển sang tab khác. Đề thi tạm ẩn để bảo vệ đề.");
       } else {
-        setTimeout(() => setPrivacyShield(false), 700);
+        setTimeout(() => setPrivacyShield(false), 300);
       }
-    };
-
-    const onWindowBlur = () => {
-      triggerShield("Cửa sổ làm bài mất tiêu điểm. Nội dung tạm ẩn để bảo vệ đề thi.");
-    };
-
-    const onWindowFocus = () => {
-      setTimeout(() => setPrivacyShield(false), 500);
-    };
-
-    const onContextMenu = (e) => {
-      e.preventDefault();
-      setSecurityNotice("Đã tắt chuột phải trong khu vực làm bài để chống sao chép/lưu đề.");
     };
 
     const onCopyOrCut = (e) => {
       e.preventDefault();
       triggerShield("Đã chặn thao tác sao chép/cắt nội dung đề thi.");
-      setTimeout(() => setPrivacyShield(false), 1200);
+      setTimeout(() => setPrivacyShield(false), 900);
     };
 
     const onKeyDown = (e) => {
       const key = String(e.key || "").toLowerCase();
       const isPrintScreen = e.key === "PrintScreen" || e.keyCode === 44;
       const isBlockedCombo =
-        ((e.ctrlKey || e.metaKey) && ["c", "x", "s", "p", "u", "a"].includes(key)) ||
-        ((e.ctrlKey || e.metaKey) && e.shiftKey && ["i", "j", "c", "s"].includes(key)) ||
+        ((e.ctrlKey || e.metaKey) && ["c", "x", "s", "p", "u"].includes(key)) ||
+        ((e.ctrlKey || e.metaKey) && e.shiftKey && ["i", "j", "c"].includes(key)) ||
         e.key === "F12";
 
       if (isPrintScreen) {
         e.preventDefault();
         triggerShield("Đã phát hiện phím chụp màn hình (PrintScreen). Nội dung đề thi tạm ẩn.");
-        if (navigator.clipboard?.writeText) {
-          navigator.clipboard.writeText("").catch(() => {});
-        }
-        setTimeout(() => setPrivacyShield(false), 2000);
+        setTimeout(() => setPrivacyShield(false), 1200);
         return;
       }
 
@@ -134,18 +141,12 @@ export default function ExamPortalPage() {
     };
 
     document.addEventListener("visibilitychange", onVisChange);
-    window.addEventListener("blur", onWindowBlur);
-    window.addEventListener("focus", onWindowFocus);
-    document.addEventListener("contextmenu", onContextMenu);
     document.addEventListener("copy", onCopyOrCut);
     document.addEventListener("cut", onCopyOrCut);
     window.addEventListener("keydown", onKeyDown, true);
 
     return () => {
       document.removeEventListener("visibilitychange", onVisChange);
-      window.removeEventListener("blur", onWindowBlur);
-      window.removeEventListener("focus", onWindowFocus);
-      document.removeEventListener("contextmenu", onContextMenu);
       document.removeEventListener("copy", onCopyOrCut);
       document.removeEventListener("cut", onCopyOrCut);
       window.removeEventListener("keydown", onKeyDown, true);
@@ -156,6 +157,12 @@ export default function ExamPortalPage() {
     const list = exam.sections[activeSection] || [];
     return list[activePartIndex] || list[0] || null;
   }, [exam, activeSection, activePartIndex]);
+
+  const isReadingClozePart =
+    activeSection === "reading" &&
+    (currentPart?.type === "cloze" ||
+      activePartIndex === 2 ||
+      (currentPart?.passageParagraphs || []).some((p) => /\(\d+\)/.test(String(p))));
 
   const totalCount =
     activeSection === "writing" && currentPart?.type === "essay"
@@ -214,6 +221,7 @@ export default function ExamPortalPage() {
           setTransitionModal(null);
           setPrivacyShield(false);
           setSecurityNotice("");
+          setSaveToast("");
           setTimeLeftSec(25 * 60);
           setStep("exam");
         }}
@@ -243,12 +251,16 @@ export default function ExamPortalPage() {
   };
 
   const applyNavigation = (targetSec, targetPartIdx) => {
+    internalActionRef.current = true;
     const targetSkillIdx = SKILL_FLOW.indexOf(targetSec);
     if (targetSkillIdx === -1 || targetSkillIdx < highestSkillIndex) return;
     setHighestSkillIndex((prev) => Math.max(prev, targetSkillIdx));
     setActiveSection(targetSec);
     setActivePartIndex(targetPartIdx);
     setTransitionModal(null);
+    setTimeout(() => {
+      internalActionRef.current = false;
+    }, 250);
   };
 
   const requestNavigation = (targetSec, targetPartIdx) => {
@@ -306,7 +318,12 @@ export default function ExamPortalPage() {
   };
 
   const handleSave = () => {
-    alert(`Đã lưu tiến độ bài làm của thí sinh ${candidate.fullName}!`);
+    internalActionRef.current = true;
+    setSaveToast(`Đã lưu tạm bài làm của ${candidate?.fullName || "thí sinh"}.`);
+    setTimeout(() => {
+      setSaveToast("");
+      internalActionRef.current = false;
+    }, 2500);
   };
 
   const handleFinishExam = async () => {
@@ -338,7 +355,7 @@ export default function ExamPortalPage() {
       ]);
       setStep("result");
     } catch {
-      alert("Có lỗi khi chấm bài, Thầy vui lòng thử bấm lại.");
+      setSecurityNotice("Có lỗi khi chấm bài, vui lòng bấm nộp lại.");
     } finally {
       setIsGrading(false);
     }
@@ -363,6 +380,19 @@ export default function ExamPortalPage() {
         isGrading={isGrading}
       />
 
+      {saveToast && (
+        <div className="bg-[#e6f4ea] border-b border-[#81c995] px-4 py-1 text-[11px] font-semibold text-[#137333] flex items-center justify-between">
+          <span>{saveToast}</span>
+          <button
+            type="button"
+            onClick={() => setSaveToast("")}
+            className="underline font-bold ml-4 cursor-pointer"
+          >
+            Đóng
+          </button>
+        </div>
+      )}
+
       {securityNotice && (
         <div className="bg-[#fff5f5] border-b border-[#feb2b2] px-4 py-1 text-[11px] font-medium text-[#c53030] flex items-center justify-between">
           <span>{securityNotice}</span>
@@ -377,7 +407,6 @@ export default function ExamPortalPage() {
       )}
 
       <main className="flex-1 overflow-hidden relative">
-        {/* Watermark chống chụp/phát tán tài liệu */}
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 z-10 overflow-hidden opacity-[0.06] grid grid-cols-3 gap-12 p-6 -rotate-12 select-none"
@@ -392,11 +421,17 @@ export default function ExamPortalPage() {
           ))}
         </div>
 
-        {/* Lớp che tạm thời khi rời tab / nhấn PrintScreen */}
         {privacyShield && (
           <div className="absolute inset-0 z-30 bg-[#102a43]/95 text-white flex flex-col items-center justify-center p-6 text-center">
             <div className="text-lg font-bold mb-2">BẢO VỆ ĐỀ THI ĐANG HOẠT ĐỘNG</div>
             <p className="text-xs text-[#d9e2ec] max-w-md">{securityNotice}</p>
+            <button
+              type="button"
+              onClick={() => setPrivacyShield(false)}
+              className="mt-4 px-4 py-1.5 rounded bg-[#1982c4] text-white text-xs font-bold cursor-pointer"
+            >
+              Tiếp tục làm bài
+            </button>
           </div>
         )}
 
@@ -424,6 +459,7 @@ export default function ExamPortalPage() {
           </div>
         ) : currentPart.layout === "split" ? (
           <div className="h-full grid grid-cols-1 md:grid-cols-2">
+            {/* Cột trái: Bài đọc / đoạn đục lỗ / ghi chú nghe */}
             <div className="h-full overflow-y-auto p-4 bg-[#f7f8fa] border-r border-[#cbd2d9]">
               <div className="text-xs font-bold text-[#1f2933] mb-1">
                 {currentPart.instruction}
@@ -449,61 +485,106 @@ export default function ExamPortalPage() {
                 </div>
               )}
               {currentPart.passageParagraphs?.map((para, idx) => (
-                <p key={idx} className="mt-3 text-[13px] leading-6 text-[#1f2933]">
-                  {para}
+                <p key={idx} className="mt-3 text-[13px] leading-7 text-[#1f2933]">
+                  {isReadingClozePart
+                    ? formatClozeParagraph(para, answers, currentPart.questions)
+                    : para}
                 </p>
               ))}
             </div>
 
+            {/* Cột phải: Đáp án lựa chọn */}
             <div className="h-full overflow-y-auto p-4 bg-white">
-              {currentPart.questions.map((q) => {
-                const isNoteChoiceRow = Boolean(currentPart.notesLines);
-                return (
-                  <div
-                    key={q.id}
-                    className={
-                      isNoteChoiceRow
-                        ? "mb-4 pb-3 border-b border-[#e4e7eb] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2"
-                        : "mb-5 pb-3 border-b border-[#e4e7eb]"
-                    }
-                  >
-                    <div
-                      className={
-                        isNoteChoiceRow
-                          ? "text-[13px] font-semibold text-[#1f2933]"
-                          : "text-[13px] font-semibold text-[#1f2933] mb-2"
-                      }
-                    >
-                      <span className="text-[#52606d] mr-2">{q.number}.</span>
-                      {!isNoteChoiceRow && q.prompt}
-                    </div>
-
-                    <div
-                      className={
-                        isNoteChoiceRow
-                          ? "flex flex-wrap items-center gap-6"
-                          : "space-y-1.5 pl-4"
-                      }
-                    >
-                      {q.options.map((opt) => (
-                        <label
-                          key={opt.label}
-                          className="flex items-center gap-1.5 text-[13px] cursor-pointer whitespace-nowrap"
-                        >
-                          <input
-                            type="radio"
-                            name={q.id}
-                            checked={answers[q.id] === opt.label}
-                            onChange={() => handleSelectOption(q.id, opt.label)}
-                          />
-                          <span className="font-semibold">{opt.label}.</span>
-                          <span>{opt.text}</span>
-                        </label>
-                      ))}
-                    </div>
+              {isReadingClozePart ? (
+                <div className="space-y-3">
+                  <div className="text-xs font-bold text-[#334e68] pb-2 border-b border-[#e4e7eb]">
+                    Chọn đáp án A, B, C hoặc D cho từng chỗ trống
                   </div>
-                );
-              })}
+                  {currentPart.questions.map((q) => (
+                    <div
+                      key={q.id}
+                      className="p-3 rounded border border-[#e4e7eb] bg-[#fafbfc] flex flex-col gap-2"
+                    >
+                      <div className="text-[13px] font-bold text-[#102a43]">
+                        Chỗ trống ({q.number})
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {q.options.map((opt) => {
+                          const checked = answers[q.id] === opt.label;
+                          return (
+                            <label
+                              key={opt.label}
+                              className={`flex items-center gap-2 px-2.5 py-1.5 rounded border text-[13px] cursor-pointer ${
+                                checked
+                                  ? "bg-[#e8f1fa] border-[#1982c4] font-semibold text-[#102a43]"
+                                  : "bg-white border-[#d9e2ec] text-[#1f2933] hover:bg-[#f0f4f8]"
+                              }`}
+                            >
+                              <input
+                                type="radio"
+                                name={q.id}
+                                checked={checked}
+                                onChange={() => handleSelectOption(q.id, opt.label)}
+                              />
+                              <span className="font-bold">{opt.label}.</span>
+                              <span>{opt.text}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                currentPart.questions.map((q) => {
+                  const isNoteChoiceRow = Boolean(currentPart.notesLines);
+                  return (
+                    <div
+                      key={q.id}
+                      className={
+                        isNoteChoiceRow
+                          ? "mb-4 pb-3 border-b border-[#e4e7eb] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2"
+                          : "mb-5 pb-3 border-b border-[#e4e7eb]"
+                      }
+                    >
+                      <div
+                        className={
+                          isNoteChoiceRow
+                            ? "text-[13px] font-semibold text-[#1f2933]"
+                            : "text-[13px] font-semibold text-[#1f2933] mb-2"
+                        }
+                      >
+                        <span className="text-[#52606d] mr-2">{q.number}.</span>
+                        {!isNoteChoiceRow && q.prompt}
+                      </div>
+
+                      <div
+                        className={
+                          isNoteChoiceRow
+                            ? "flex flex-wrap items-center gap-6"
+                            : "space-y-1.5 pl-4"
+                        }
+                      >
+                        {q.options.map((opt) => (
+                          <label
+                            key={opt.label}
+                            className="flex items-center gap-1.5 text-[13px] cursor-pointer whitespace-nowrap"
+                          >
+                            <input
+                              type="radio"
+                              name={q.id}
+                              checked={answers[q.id] === opt.label}
+                              onChange={() => handleSelectOption(q.id, opt.label)}
+                            />
+                            <span className="font-semibold">{opt.label}.</span>
+                            <span>{opt.text}</span>
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
             </div>
           </div>
         ) : (
@@ -564,7 +645,6 @@ export default function ExamPortalPage() {
         onSave={handleSave}
       />
 
-      {/* Modal cảnh báo khi chưa trả lời hết câu hỏi hoặc chuyển sang kỹ năng mới */}
       {transitionModal && (
         <div className="fixed inset-0 z-40 bg-black/50 flex items-center justify-center p-4">
           <div className="bg-white border border-[#cbd2d9] rounded-md shadow-xl max-w-md w-full p-6 text-center space-y-4">
