@@ -537,32 +537,32 @@ export default function ExamPortalPage() {
                       key={q.id}
                       className={
                         isNoteChoiceRow
-                          ? "mb-4 pb-3 border-b border-[#e4e7eb] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2"
+                          ? "py-3.5 border-b border-[#e4e7eb] grid grid-cols-12 items-center gap-2"
                           : "mb-5 pb-3 border-b border-[#e4e7eb]"
                       }
                     >
                       <div
                         className={
                           isNoteChoiceRow
-                            ? "text-[13px] font-semibold text-[#1f2933]"
+                            ? "col-span-2 sm:col-span-1 text-[13px] font-bold text-[#1f2933]"
                             : "text-[13px] font-semibold text-[#1f2933] mb-2"
                         }
                       >
-                        <span className="text-[#52606d] mr-2">{q.number}.</span>
+                        <span className="text-[#52606d] mr-1">{q.number}.</span>
                         {!isNoteChoiceRow && q.prompt}
                       </div>
 
                       <div
                         className={
                           isNoteChoiceRow
-                            ? "flex flex-wrap items-center gap-6"
+                            ? "col-span-10 sm:col-span-11 grid grid-cols-3 gap-3 items-center"
                             : "space-y-1.5 pl-4"
                         }
                       >
                         {q.options.map((opt) => (
                           <label
                             key={opt.label}
-                            className="flex items-center gap-1.5 text-[13px] cursor-pointer whitespace-nowrap"
+                            className="flex items-center gap-1.5 text-[13px] text-[#1f2933] cursor-pointer"
                           >
                             <input
                               type="radio"
@@ -570,7 +570,7 @@ export default function ExamPortalPage() {
                               checked={answers[q.id] === opt.label}
                               onChange={() => handleSelectOption(q.id, opt.label)}
                             />
-                            <span className="font-semibold">{opt.label}.</span>
+                            <span className="font-bold">{opt.label}.</span>
                             <span>{opt.text}</span>
                           </label>
                         ))}
