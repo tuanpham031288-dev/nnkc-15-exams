@@ -43,8 +43,7 @@ function buildObjectiveReview({ sections = [], answers = {}, pointPerQuestion = 
         ? getOptionText(q?.options, correctAns)
         : "Chưa cập nhật đáp án";
 
-      const rawExplanation =
-        q?.explanation || q?.solution || q?.reason || q?.note || "";
+      const rawExplanation = q?.explanation || q?.solution || q?.reason || q?.note || "";
       const explanation = rawExplanation
         ? rawExplanation
         : correctAns
@@ -69,6 +68,280 @@ function buildObjectiveReview({ sections = [], answers = {}, pointPerQuestion = 
   });
 
   return { correctCount, totalCount, items };
+}
+
+async function gradeWritingPart1Flexible({ questions = [], answers = {}, apiKey }) {
+  if (!questions.length) {
+    return { items: [], score: 0, correctCount: 0 };
+  }
+
+  const payloadQuestions = questions.map((q) => {
+    const rawUser = String(answers?.[q.id] ?? "").replace(/\s+/g, " ").trim();
+    return {
+      id: q.id,
+      number: q.number,
+      sourceSentence: q.sourceSentence || "",
+      prefix: q.prefix || "",
+      suffix: q.suffix || "",
+      userAnswer: rawUser,
+      referenceAnswer: q.sampleAnswer || "",
+      acceptedAnswers: q.acceptedAnswers || [],
+    };
+  });
+
+  if (apiKey) {
+    const prompt = `Bạn là giám khảo chấm thi viết lại câu trình độ B1 NNKC.
+Hãy chấm LINH HOẠT từng câu dưới đây (mỗi câu tối đa 2.0 điểm, bước nhảy 0.5 hoặc 1.0 hoặc 2.0):
+- Đánh giá dựa trên: giữ đúng nghĩa câu gốc, ngữ pháp đúng, từ vựng phù hợp, không sai chính tả (bỏ qua lỗi dư dấu cách thừa).
+- Không bắt buộc trùng y hệt từ ngữ hoặc cấu trúc gợi ý nếu thí sinh dùng cách viết khác nhưng vẫn đúng nghĩa, đúng ngữ pháp, đúng từ vựng và không sai chính tả.
+- Nếu câu có lỗi chính tả, sai từ vựng hoặc sai ngữ pháp thì trừ điểm tương ứng và nêu rõ lỗi nào. Nếu bỏ trống thì cho 0.0 điểm.
+
+Danh sách câu hỏi:
+${JSON.stringify(payloadQuestions, null, 2)}
+
+Trả về JSON thuần (không markdown) theo cấu trúc:
+{
+  "results": [
+    {
+      "number": number,
+      "score": number,
+      "isCorrect": boolean,
+      "reason": "nhận xét ngắn gọn về nghĩa, ngữ pháp, từ vựng và chính tả"
+    }
+  ]
+}`;
+
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: { responseMimeType: "application/json" },
+          }),
+        }
+      );
+
+      if (res.ok) {
+        const data = await res.json();
+        const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
+        const parsed = JSON.parse(rawText);
+        if (Array.isArray(parsed?.results) && parsed.results.length > 0) {
+          let totalPts = 0;
+          let fullCount = 0;
+          const items = payloadQuestions.map((pq, idx) => {
+            const matched =
+              parsed.results.find((r) => Number(r?.number) === Number(pq.number)) ||
+              parsed.results[idx] ||
+              {};
+            const score = !pq.userAnswer ? 0 : roundHalf(matched.score, 2.0);
+            const isCorrect = score >= 1.5 || Boolean(matched.isCorrect && score > 0);
+            if (score >= 2.0) fullCount += 1;
+            totalPts += score;
+
+            return {
+              number: pq.number,
+              sourceSentence: pq.sourceSentence,
+              userAnswer: pq.userAnswer || "(Chưa điền)",
+              expectedAnswer: pq.referenceAnswer || "Cách diễn đạt đúng ngữ pháp, từ vựng & chính tả",
+              score,
+              maxScore: 2.0,
+              isCorrect,
+              reason:
+                matched.reason ||
+                (score > 0
+                  ? "Đúng nghĩa, ngữ pháp, từ vựng và không sai chính tả."
+                  : "Chưa đạt yêu cầu về nghĩa, ngữ pháp, từ vựng hoặc chính tả."),
+            };
+          });
+
+          return {
+            items,
+            score: roundHalf(totalPts, 10.0),
+            correctCount: fullCount,
+          };
+        }
+      }
+    } catch {
+      // rơi xuống chấm dự phòng bên dưới
+    }
+  }
+
+  let fallbackPts = 0;
+  let fallbackFull = 0;
+  const items = payloadQuestions.map((pq) => {
+    const userNorm = normalizeText(pq.userAnswer);
+    const validList = [pq.referenceAnswer, ...(pq.acceptedAnswers || [])]
+      .filter(Boolean)
+      .map(normalizeText);
+    const exactMatch = Boolean(userNorm) && validList.includes(userNorm);
+    const score = exactMatch ? 2.0 : pq.userAnswer ? 1.0 : 0.0;
+    if (score >= 2.0) fallbackFull += 1;
+    fallbackPts += score;
+
+    return {
+      number: pq.number,
+      sourceSentence: pq.sourceSentence,
+      userAnswer: pq.userAnswer || "(Chưa điền)",
+      expectedAnswer: pq.referenceAnswer || "Cách viết đúng ngữ pháp, từ vựng & chính tả",
+      score,
+      maxScore: 2.0,
+      isCorrect: score >= 1.0,
+      reason: !pq.userAnswer
+        ? "Bỏ trống đáp án nên đạt 0.0đ."
+        : exactMatch
+        ? "Khớp đáp án chuẩn, đúng ngữ pháp và chính tả."
+        : `Chấm linh hoạt dự phòng (1.0đ) — đối chiếu gợi ý: "${pq.referenceAnswer}".`,
+    };
+  });
+
+  return {
+    items,
+    score: roundHalf(fallbackPts, 10.0),
+    correctCount: fallbackFull,
+  };
+}
+
+async function gradeWritingPart2Email({ essayPart, essayText, wordCount, apiKey }) {
+  if (!essayText || essayText.trim().length === 0) {
+    return {
+      score: 0.0,
+      criteria: [
+        { name: "Hoàn thành yêu cầu & đủ ý bắt buộc", score: 0, max: 5.0, reason: "Chưa làm bài email." },
+        { name: "Độ dài từ (35-45 từ) & bố cục email", score: 0, max: 4.0, reason: "Chưa làm bài email." },
+        { name: "Từ vựng & cách diễn đạt B1", score: 0, max: 5.5, reason: "Chưa làm bài email." },
+        { name: "Ngữ pháp, chính tả & dấu câu", score: 0, max: 5.5, reason: "Chưa làm bài email." },
+      ],
+      feedback: "Thí sinh chưa viết email Part 2 nên đạt 0.0/20.0 điểm.",
+    };
+  }
+
+  const c2Default = wordCount >= 35 && wordCount <= 45 ? 3.5 : wordCount >= 20 ? 2.5 : 1.5;
+  const fallbackCriteria = [
+    {
+      name: "Hoàn thành yêu cầu & đủ ý bắt buộc",
+      score: 3.5,
+      max: 5.0,
+      reason: "Đã có bài viết hoàn chỉnh; chấm dự phòng khi AI không phản hồi.",
+    },
+    {
+      name: "Độ dài từ (35-45 từ) & bố cục email",
+      score: c2Default,
+      max: 4.0,
+      reason: `Bài viết dài ${wordCount} từ (mục tiêu 35–45 từ).`,
+    },
+    {
+      name: "Từ vựng & cách diễn đạt B1",
+      score: 3.5,
+      max: 5.5,
+      reason: "Diễn đạt ở mức cơ bản/B1; chấm dự phòng khi AI không phản hồi.",
+    },
+    {
+      name: "Ngữ pháp, chính tả & dấu câu",
+      score: 3.5,
+      max: 5.5,
+      reason: "Đã ghi nhận bài viết; chấm dự phòng khi AI không phản hồi.",
+    },
+  ];
+  const fallbackScore = roundHalf(
+    fallbackCriteria.reduce((acc, item) => acc + item.score, 0),
+    20.0
+  );
+
+  if (apiKey) {
+    const prompt = `Bạn là giám khảo chấm thi B1 NNKC. Chấm bài viết email ngắn (mục tiêu 35-45 từ) trên thang điểm tối đa 20.0 (bước nhảy 0.5), chia 4 tiêu chí:
+1) taskAchievement (tối đa 5.0): đáp ứng đủ các ý đề bài
+2) lengthAndFormat (tối đa 4.0): độ dài sát 35-45 từ và bố cục thư
+3) vocabulary (tối đa 5.5): từ vựng B1, không sai chính tả
+4) grammarAndMechanics (tối đa 5.5): ngữ pháp, chính tả, dấu câu
+
+Đề bài: ${essayPart?.question?.context || ""} ${essayPart?.question?.prompt || ""}
+Các ý bắt buộc: ${(essayPart?.question?.bullets || []).join("; ")}
+Số từ: ${wordCount} từ.
+Bài viết:
+"""
+${essayText}
+"""
+Trả về JSON thuần (không markdown):
+{
+  "taskAchievement": {"score": number, "reason": "lý do cụ thể"},
+  "lengthAndFormat": {"score": number, "reason": "lý do cụ thể"},
+  "vocabulary": {"score": number, "reason": "lý do cụ thể"},
+  "grammarAndMechanics": {"score": number, "reason": "lý do cụ thể"},
+  "overallReason": "lý do tổng quát mức điểm"
+}`;
+
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: { responseMimeType: "application/json" },
+          }),
+        }
+      );
+
+      if (res.ok) {
+        const data = await res.json();
+        const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
+        const parsed = JSON.parse(rawText);
+
+        const c1 = roundHalf(parsed?.taskAchievement?.score, 5.0);
+        const c2 = roundHalf(parsed?.lengthAndFormat?.score, 4.0);
+        const c3 = roundHalf(parsed?.vocabulary?.score, 5.5);
+        const c4 = roundHalf(parsed?.grammarAndMechanics?.score, 5.5);
+        const sumScore = roundHalf(c1 + c2 + c3 + c4, 20.0);
+
+        if (sumScore > 0 || parsed?.overallReason) {
+          return {
+            score: sumScore > 0 ? sumScore : fallbackScore,
+            criteria: [
+              {
+                name: "Hoàn thành yêu cầu & đủ ý bắt buộc",
+                score: c1 > 0 ? c1 : 3.5,
+                max: 5.0,
+                reason: parsed?.taskAchievement?.reason || "Đã đánh giá mức độ đáp ứng yêu cầu đề.",
+              },
+              {
+                name: "Độ dài từ (35-45 từ) & bố cục email",
+                score: c2 > 0 ? c2 : c2Default,
+                max: 4.0,
+                reason: parsed?.lengthAndFormat?.reason || `Bài viết dài ${wordCount} từ.`,
+              },
+              {
+                name: "Từ vựng & cách diễn đạt B1",
+                score: c3 > 0 ? c3 : 3.5,
+                max: 5.5,
+                reason: parsed?.vocabulary?.reason || "Đã đánh giá từ vựng và cách diễn đạt.",
+              },
+              {
+                name: "Ngữ pháp, chính tả & dấu câu",
+                score: c4 > 0 ? c4 : 3.5,
+                max: 5.5,
+                reason: parsed?.grammarAndMechanics?.reason || "Đã đánh giá ngữ pháp và chính tả.",
+              },
+            ],
+            feedback:
+              parsed?.overallReason ||
+              `Đạt ${(sumScore > 0 ? sumScore : fallbackScore).toFixed(1)}/20.0 điểm (${wordCount} từ).`,
+          };
+        }
+      }
+    } catch {
+      // dùng fallback bên dưới
+    }
+  }
+
+  return {
+    score: fallbackScore,
+    criteria: fallbackCriteria,
+    feedback: `Đạt ${fallbackScore.toFixed(1)}/20.0 điểm (${wordCount} từ — chấm dự phòng do kết nối AI gián đoạn).`,
+  };
 }
 
 async function gradeSpeakingPart({ partLabel, audioInfo, prompts, apiKey }) {
@@ -101,54 +374,56 @@ Trả về JSON thuần (không markdown):
   "overallReason": "lý do cụ thể vì sao đạt mức điểm này"
 }`;
 
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [
-            {
-              parts: [
-                { text: prompt },
-                {
-                  inlineData: {
-                    mimeType: audioInfo.mimeType || "audio/webm",
-                    data: audioInfo.base64,
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [
+              {
+                parts: [
+                  { text: prompt },
+                  {
+                    inlineData: {
+                      mimeType: audioInfo.mimeType || "audio/webm",
+                      data: audioInfo.base64,
+                    },
                   },
-                },
-              ],
+                ],
+              },
+            ],
+            generationConfig: { responseMimeType: "application/json" },
+          }),
+        }
+      );
+
+      if (res.ok) {
+        const data = await res.json();
+        const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
+        const parsed = JSON.parse(rawText);
+        const score = roundHalf(parsed.score, 10.0);
+        return {
+          score,
+          max: 10.0,
+          criteria: [
+            {
+              label: "Trả lời đúng trọng tâm & phát triển ý",
+              detail: parsed.contentReason || "Đã nghe bài nói.",
+            },
+            {
+              label: "Độ trôi chảy & thời lượng nói",
+              detail: parsed.fluencyReason || `Thời lượng: ${audioInfo.durationSec}s.`,
+            },
+            {
+              label: "Từ vựng, ngữ pháp & phát âm",
+              detail: parsed.languageReason || "Đã đánh giá ngôn ngữ và phát âm.",
             },
           ],
-          generationConfig: { responseMimeType: "application/json" },
-        }),
+          reason: parsed.overallReason || `Đạt ${score.toFixed(1)}/10.0 điểm cho ${partLabel}.`,
+        };
       }
-    );
-
-    const data = await res.json();
-    const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
-    try {
-      const parsed = JSON.parse(rawText);
-      const score = roundHalf(parsed.score, 10.0);
-      return {
-        score,
-        max: 10.0,
-        criteria: [
-          {
-            label: "Trả lời đúng trọng tâm & phát triển ý",
-            detail: parsed.contentReason || "Đã nghe bài nói.",
-          },
-          {
-            label: "Độ trôi chảy & thời lượng nói",
-            detail: parsed.fluencyReason || `Thời lượng: ${audioInfo.durationSec}s.`,
-          },
-          {
-            label: "Từ vựng, ngữ pháp & phát âm",
-            detail: parsed.languageReason || "Đã đánh giá ngôn ngữ và phát âm.",
-          },
-        ],
-        reason: parsed.overallReason || `Đạt ${score.toFixed(1)}/10.0 điểm cho ${partLabel}.`,
-      };
     } catch {
       // fallback bên dưới
     }
@@ -162,12 +437,12 @@ Trả về JSON thuần (không markdown):
     criteria: [
       {
         label: "Trả lời đúng trọng tâm & phát triển ý",
-        detail: "Chấm theo thời lượng nói (chưa gắn GEMINI_API_KEY).",
+        detail: "Chấm theo thời lượng nói (chưa gắn GEMINI_API_KEY hoặc AI gián đoạn).",
       },
       { label: "Độ trôi chảy & thời lượng nói", detail: `Thời lượng ghi âm: ${sec} giây.` },
       {
         label: "Từ vựng, ngữ pháp & phát âm",
-        detail: "Cần gắn GEMINI_API_KEY để AI nghe phát âm và từ vựng trực tiếp.",
+        detail: "Cần GEMINI_API_KEY hợp lệ để AI nghe phát âm và từ vựng trực tiếp.",
       },
     ],
     reason: `Đạt ${fallbackScore.toFixed(1)}/10.0 điểm dựa trên thời lượng ghi âm ${sec} giây ở ${partLabel}.`,
@@ -206,37 +481,18 @@ export async function POST(req) {
     });
     const readingScore = roundHalf(rCorrect * 1.5, 30);
 
-    // 3. Writing Part 1: 5 câu x 2.0đ = 10đ
+    // 3. Writing Part 1: 5 câu x 2.0đ = 10đ (chấm linh hoạt theo nghĩa, ngữ pháp, từ vựng, chính tả)
     const rewritePart = (exam?.sections?.writing || []).find((p) => p.type === "rewrite");
     const w1Questions = rewritePart?.questions || [];
-    let w1Correct = 0;
-
-    const part1Items = w1Questions.map((q) => {
-      const rawUser = (answers?.[q.id] || "").trim();
-      const userNorm = normalizeText(rawUser);
-      const validList = [q.sampleAnswer, ...(q.acceptedAnswers || [])]
-        .filter(Boolean)
-        .map(normalizeText);
-      const isCorrect = Boolean(userNorm) && validList.includes(userNorm);
-      if (isCorrect) w1Correct += 1;
-
-      return {
-        number: q.number,
-        sourceSentence: q.sourceSentence,
-        userAnswer: rawUser || "(Chưa điền)",
-        expectedAnswer: q.sampleAnswer,
-        score: isCorrect ? 2.0 : 0.0,
-        maxScore: 2.0,
-        isCorrect,
-        reason: isCorrect
-          ? "Đúng cấu trúc ngữ pháp và giữ nguyên nghĩa câu gốc."
-          : !rawUser
-          ? "Bỏ trống đáp án nên đạt 0.0đ."
-          : `Chưa khớp cấu trúc chuẩn ("${q.sampleAnswer}").`,
-      };
+    const {
+      items: part1Items,
+      score: writingPart1Score,
+      correctCount: w1Correct,
+    } = await gradeWritingPart1Flexible({
+      questions: w1Questions,
+      answers: answers || {},
+      apiKey,
     });
-
-    const writingPart1Score = roundHalf(w1Correct * 2.0, 10);
 
     // 4. Writing Part 2: tối đa 20đ + 4 tiêu chí
     const essayPart = (exam?.sections?.writing || []).find((p) => p.type === "essay");
@@ -244,130 +500,19 @@ export async function POST(req) {
     const essayText = (answers?.[essayId] || "").trim();
     const wordCount = essayText ? essayText.split(/\s+/).length : 0;
 
-    let writingPart2Score = 0;
-    let writingCriteria = [
-      { name: "Hoàn thành yêu cầu & đủ ý bắt buộc", score: 0, max: 5.0, reason: "Chưa làm bài email." },
-      { name: "Độ dài từ (35-45 từ) & bố cục email", score: 0, max: 4.0, reason: "Chưa làm bài email." },
-      { name: "Từ vựng & cách diễn đạt B1", score: 0, max: 5.5, reason: "Chưa làm bài email." },
-      { name: "Ngữ pháp, chính tả & dấu câu", score: 0, max: 5.5, reason: "Chưa làm bài email." },
-    ];
-    let writingSummaryReason = "Thí sinh chưa viết email Part 2 nên đạt 0.0/20.0 điểm.";
+    const part2Result = await gradeWritingPart2Email({
+      essayPart,
+      essayText,
+      wordCount,
+      apiKey,
+    });
 
-    if (essayText.length > 0) {
-      if (apiKey) {
-        const prompt = `Bạn là giám khảo chấm thi B1 NNKC. Chấm bài viết email ngắn (yêu cầu 35-45 từ) trên thang điểm tối đa 20.0 (bước nhảy 0.5), chia 4 tiêu chí:
-1) taskAchievement (tối đa 5.0): đáp ứng đủ các ý đề bài
-2) lengthAndFormat (tối đa 4.0): độ dài sát 35-45 từ và bố cục thư
-3) vocabulary (tối đa 5.5): từ vựng B1
-4) grammarAndMechanics (tối đa 5.5): ngữ pháp, chính tả, dấu câu
-
-Đề bài: ${essayPart?.question?.context || ""} ${essayPart?.question?.prompt || ""}
-Các ý bắt buộc: ${(essayPart?.question?.bullets || []).join("; ")}
-Số từ: ${wordCount} từ.
-Bài viết:
-"""
-${essayText}
-"""
-Trả về JSON thuần:
-{
-  "taskAchievement": {"score": number, "reason": "lý do cụ thể"},
-  "lengthAndFormat": {"score": number, "reason": "lý do cụ thể"},
-  "vocabulary": {"score": number, "reason": "lý do cụ thể"},
-  "grammarAndMechanics": {"score": number, "reason": "lý do cụ thể"},
-  "overallReason": "lý do tổng quát mức điểm"
-}`;
-
-        const res = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              contents: [{ parts: [{ text: prompt }] }],
-              generationConfig: { responseMimeType: "application/json" },
-            }),
-          }
-        );
-        const data = await res.json();
-        const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
-        try {
-          const parsed = JSON.parse(rawText);
-          const c1 = roundHalf(parsed.taskAchievement?.score, 5.0);
-          const c2 = roundHalf(parsed.lengthAndFormat?.score, 4.0);
-          const c3 = roundHalf(parsed.vocabulary?.score, 5.5);
-          const c4 = roundHalf(parsed.grammarAndMechanics?.score, 5.5);
-
-          writingCriteria = [
-            {
-              name: "Hoàn thành yêu cầu & đủ ý bắt buộc",
-              score: c1,
-              max: 5.0,
-              reason: parsed.taskAchievement?.reason || "",
-            },
-            {
-              name: "Độ dài từ (35-45 từ) & bố cục email",
-              score: c2,
-              max: 4.0,
-              reason: parsed.lengthAndFormat?.reason || "",
-            },
-            {
-              name: "Từ vựng & cách diễn đạt B1",
-              score: c3,
-              max: 5.5,
-              reason: parsed.vocabulary?.reason || "",
-            },
-            {
-              name: "Ngữ pháp, chính tả & dấu câu",
-              score: c4,
-              max: 5.5,
-              reason: parsed.grammarAndMechanics?.reason || "",
-            },
-          ];
-          writingPart2Score = roundHalf(c1 + c2 + c3 + c4, 20.0);
-          writingSummaryReason = parsed.overallReason || `Đạt ${writingPart2Score.toFixed(1)}/20.0 điểm.`;
-        } catch {
-          writingPart2Score = 10.0;
-          writingSummaryReason = "Đã ghi nhận bài viết email Part 2 (10.0/20.0 điểm).";
-        }
-      } else {
-        const c1 = 3.5;
-        const c2 = wordCount >= 35 && wordCount <= 45 ? 3.5 : wordCount >= 20 ? 2.5 : 1.0;
-        const c3 = 3.5;
-        const c4 = 3.0;
-        writingCriteria = [
-          {
-            name: "Hoàn thành yêu cầu & đủ ý bắt buộc",
-            score: c1,
-            max: 5.0,
-            reason: "Chấm ước lượng khi chưa gắn GEMINI_API_KEY.",
-          },
-          {
-            name: "Độ dài từ (35-45 từ) & bố cục email",
-            score: c2,
-            max: 4.0,
-            reason: `Bài dài ${wordCount} từ (mục tiêu 35-45 từ).`,
-          },
-          {
-            name: "Từ vựng & cách diễn đạt B1",
-            score: c3,
-            max: 5.5,
-            reason: "Chấm ước lượng khi chưa gắn GEMINI_API_KEY.",
-          },
-          {
-            name: "Ngữ pháp, chính tả & dấu câu",
-            score: c4,
-            max: 5.5,
-            reason: "Chấm ước lượng khi chưa gắn GEMINI_API_KEY.",
-          },
-        ];
-        writingPart2Score = roundHalf(c1 + c2 + c3 + c4, 20.0);
-        writingSummaryReason = `Điểm ước lượng ${writingPart2Score.toFixed(1)}/20.0 (${wordCount} từ).`;
-      }
-    }
-
+    const writingPart2Score = part2Result.score;
+    const writingCriteria = part2Result.criteria;
+    const writingSummaryReason = part2Result.feedback;
     const writingScore = roundHalf(writingPart1Score + writingPart2Score, 30);
 
-    // 5. Speaking: 2 part x 10đ = 20đ (nghe audio thật)
+    // 5. Speaking: 2 part x 10đ = 20đ
     const spParts = exam?.sections?.speaking || [];
     const [sp1, sp2] = await Promise.all([
       gradeSpeakingPart({
@@ -415,7 +560,7 @@ Trả về JSON thuần:
         max: 30,
         part1Score: writingPart1Score,
         part1Max: 10,
-        part1Detail: `${w1Correct}/5 câu × 2.0đ`,
+        part1Detail: `${w1Correct}/5 câu đạt tối đa`,
         part1Items,
         part2Score: writingPart2Score,
         part2Max: 20,
