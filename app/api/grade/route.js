@@ -178,6 +178,50 @@ async function gradePart2(essayPart, essayText, wordCount, apiKey) {
 Đề: ${essayPart?.question?.context || ""} ${essayPart?.question?.prompt || ""}
 Ý bắt buộc: ${(essayPart?.question?.bullets || []).join("; ")}
 Số từ: ${wordCount}. Bài viết: """${essayText}"""
+Lưu ý: Trong overallReason chỉ nhận xét nhận định chung, không tự ghi điểm số tổng.
+Trả về JSON thuần:
+{"taskAchievement":{"score":0,"reason":""},"lengthAndFormat":{"score":0,"reason":""},"vocabulary":{"score":0,"reason":""},"grammarAndMechanics":{"score":0,"reason":""},"overallReason":""}`;
+
+  const ai = await askGeminiJson(apiKey, [{ text: prompt }]);
+  if (ai.ok && ai.data) {
+    const d = ai.data;
+    const c1 = roundHalf(d?.taskAchievement?.score, 5.0);
+    const c2 = roundHalf(d?.lengthAndFormat?.score, 4.0);
+    const c3 = roundHalf(d?.vocabulary?.score, 5.5);
+    const c4 = roundHalf(d?.grammarAndMechanics?.score, 5.5);
+    const score = roundHalf(c1 + c2 + c3 + c4, 20.0);
+    const summary = String(d?.overallReason || "").replace(/\s*Điểm tổng:\s*[\d.]+\s*\/\s*20(\.0)?\.?/gi, "").trim();
+
+    return {
+      score,
+      criteria: [
+        { name: "Hoàn thành yêu cầu & đủ ý bắt buộc", score: c1, max: 5.0, reason: d?.taskAchievement?.reason || "Đã chấm." },
+        { name: "Độ dài từ (35-45 từ) & bố cục email", score: c2, max: 4.0, reason: d?.lengthAndFormat?.reason || `${wordCount} từ.` },
+        { name: "Từ vựng & cách diễn đạt B1", score: c3, max: 5.5, reason: d?.vocabulary?.reason || "Đã chấm." },
+        { name: "Ngữ pháp, chính tả & dấu câu", score: c4, max: 5.5, reason: d?.grammarAndMechanics?.reason || "Đã chấm." },
+      ],
+      feedback: `${summary || "Đã đánh giá bài viết."} (Điểm tổng: ${score.toFixed(1)}/20.0, ${wordCount} từ).`,
+    };
+  }
+
+  const c2Fb = wordCount >= 35 && wordCount <= 45 ? 3.5 : 2.5;
+  const fbScore = roundHalf(3.5 + c2Fb + 3.5 + 3.5, 20.0);
+  return {
+    score: fbScore,
+    criteria: [
+      { name: "Hoàn thành yêu cầu & đủ ý bắt buộc", score: 3.5, max: 5.0, reason: `Tạm chấm (${ai.error}).` },
+      { name: "Độ dài từ (35-45 từ) & bố cục email", score: c2Fb, max: 4.0, reason: `${wordCount} từ.` },
+      { name: "Từ vựng & cách diễn đạt B1", score: 3.5, max: 5.5, reason: "Tạm chấm." },
+      { name: "Ngữ pháp, chính tả & dấu câu", score: 3.5, max: 5.5, reason: "Tạm chấm." },
+    ],
+    feedback: `Đạt ${fbScore.toFixed(1)}/20.0 điểm (${wordCount} từ — ${ai.error}).`,
+  };
+}
+
+  const prompt = `Giám khảo B1 NNKC chấm email (mục tiêu 35-45 từ), thang 20đ (bước 0.5).
+Đề: ${essayPart?.question?.context || ""} ${essayPart?.question?.prompt || ""}
+Ý bắt buộc: ${(essayPart?.question?.bullets || []).join("; ")}
+Số từ: ${wordCount}. Bài viết: """${essayText}"""
 Trả về JSON thuần:
 {"taskAchievement":{"score":0,"reason":""},"lengthAndFormat":{"score":0,"reason":""},"vocabulary":{"score":0,"reason":""},"grammarAndMechanics":{"score":0,"reason":""},"overallReason":""}`;
 
