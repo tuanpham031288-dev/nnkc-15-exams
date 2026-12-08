@@ -500,29 +500,19 @@ export default function ExamPortalPage() {
 
             <div className="h-full overflow-y-auto p-4 bg-white">
               {isReadingClozePart ? (
-                <div className="space-y-3">
-                  <div className="text-xs font-bold text-[#334e68] pb-2 border-b border-[#e4e7eb]">
-                    Chọn đáp án A, B, C hoặc D cho từng chỗ trống
-                  </div>
+                <div className="space-y-4">
                   {currentPart.questions.map((q) => (
-                    <div
-                      key={q.id}
-                      className="p-3 rounded border border-[#e4e7eb] bg-[#fafbfc] flex flex-col gap-2"
-                    >
-                      <div className="text-[13px] font-bold text-[#102a43]">
-                        Chỗ trống ({q.number}){q.prompt ? ` — ${q.prompt}` : ""}
+                    <div key={q.id} className="pb-3 border-b border-[#e4e7eb]">
+                      <div className="text-[13px] font-bold text-[#1f2933] mb-1.5">
+                        {q.number}.
                       </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div className="space-y-1.5 pl-4">
                         {q.options.map((opt) => {
                           const checked = answers[q.id] === opt.label;
                           return (
                             <label
                               key={opt.label}
-                              className={`flex items-center gap-2 px-2.5 py-1.5 rounded border text-[13px] cursor-pointer ${
-                                checked
-                                  ? "bg-[#e8f1fa] border-[#1982c4] font-semibold text-[#102a43]"
-                                  : "bg-white border-[#d9e2ec] text-[#1f2933] hover:bg-[#f0f4f8]"
-                              }`}
+                              className="flex items-center gap-2 text-[13px] text-[#1f2933] cursor-pointer"
                             >
                               <input
                                 type="radio"
