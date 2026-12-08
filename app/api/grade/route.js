@@ -20,13 +20,19 @@ function getOptionText(options = [], label = "") {
   return found?.text ? `${found.label}. ${found.text}` : String(label);
 }
 
-let cachedModelName = null;
-let cachedModelAt = 0;
+const modelCache = globalThis.__geminiModelCache || { list: null, at: 0 };
+globalThis.__geminiModelCache = modelCache;
 
-async function resolveAvailableModel(cleanKey) {
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function resolveAvailableModels(cleanKey) {
   const now = Date.now();
-  if (cachedModelName && now - cachedModelAt < 10 * 60 * 1000) {
-    return { model: cachedModelName, error: null };
+  if (
+    Array.isArray(modelCache.list) &&
+    modelCache.list.length > 0 &&
+    now - modelCache.at < 30 * 60 * 1000
+  ) {
+    return { models: modelCache.list, error: null };
   }
 
   try {
@@ -37,13 +43,12 @@ async function resolveAvailableModel(cleanKey) {
 
     if (!res.ok) {
       return {
-        model: null,
+        models: [],
         error: data?.error?.message || `ListModels HTTP ${res.status}`,
       };
     }
 
-    const models = Array.isArray(data?.models) ? data.models : [];
-    const supported = models
+    const supported = (Array.isArray(data?.models) ? data.models : [])
       .filter(
         (m) =>
           Array.isArray(m?.supportedGenerationMethods) &&
@@ -52,25 +57,33 @@ async function resolveAvailableModel(cleanKey) {
       )
       .map((m) => String(m.name).replace(/^models\//, ""));
 
-    if (supported.length === 0) {
+    const prioritized = [
+      ...supported.filter((n) => n.includes("2.5-flash-lite")),
+      ...supported.filter((n) => n.includes("2.5-flash") && !n.includes("lite")),
+      ...supported.filter((n) => n.includes("flash-latest")),
+      ...supported.filter(
+        (n) =>
+          n.includes("flash") &&
+          !n.includes("2.5-flash-lite") &&
+          !n.includes("2.5-flash") &&
+          !n.includes("flash-latest")
+      ),
+      ...supported.filter((n) => !n.includes("flash")),
+    ].filter((v, i, arr) => Boolean(v) && arr.indexOf(v) === i);
+
+    if (prioritized.length === 0) {
       return {
-        model: null,
+        models: [],
         error: "Không tìm thấy model Gemini nào hỗ trợ generateContent cho key này.",
       };
     }
 
-    const preferred =
-      supported.find((n) => n.includes("2.5-flash")) ||
-      supported.find((n) => n.includes("flash-latest")) ||
-      supported.find((n) => n.includes("flash")) ||
-      supported[0];
-
-    cachedModelName = preferred;
-    cachedModelAt = now;
-    return { model: preferred, error: null };
+    modelCache.list = prioritized;
+    modelCache.at = now;
+    return { models: prioritized, error: null };
   } catch (err) {
     return {
-      model: null,
+      models: [],
       error: err?.message || "Lỗi khi lấy danh sách model Gemini.",
     };
   }
@@ -82,59 +95,71 @@ async function callGeminiJson({ apiKey, parts }) {
     return { ok: false, errorDetail: "Chưa cấu hình GEMINI_API_KEY trên Vercel." };
   }
 
-  const resolved = await resolveAvailableModel(cleanKey);
-  if (!resolved.model) {
+  const resolved = await resolveAvailableModels(cleanKey);
+  if (!resolved.models.length) {
     console.error("Gemini resolve model error:", resolved.error);
     return { ok: false, errorDetail: resolved.error };
   }
 
-  const candidateModels = [
-    resolved.model,
-    "gemini-2.5-flash",
-    "gemini-flash-latest",
-  ].filter((v, i, arr) => Boolean(v) && arr.indexOf(v) === i);
-
+  const candidateModels = resolved.models.slice(0, 4);
   let lastError = "Không nhận được phản hồi từ Gemini API.";
 
   for (const model of candidateModels) {
-    try {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(cleanKey)}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [{ parts }],
-            generationConfig: { responseMimeType: "application/json" },
-          }),
+    const maxAttempts = 2;
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      try {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(cleanKey)}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              contents: [{ parts }],
+              generationConfig: { responseMimeType: "application/json" },
+            }),
+          }
+        );
+
+        const data = await res.json().catch(() => ({}));
+
+        if (!res.ok) {
+          const apiMsg = data?.error?.message || `HTTP ${res.status}`;
+          lastError = `[${model}] ${apiMsg}`;
+          console.error("Gemini API HTTP error:", lastError);
+
+          const isOverloaded =
+            res.status === 503 ||
+            res.status === 429 ||
+            /high demand|overloaded|rate limit|quota/i.test(apiMsg);
+
+          if (isOverloaded && attempt < maxAttempts) {
+            await sleep(900 * attempt);
+            continue;
+          }
+          if (res.status === 400 || res.status === 403) {
+            return { ok: false, errorDetail: lastError };
+          }
+          break;
         }
-      );
 
-      const data = await res.json().catch(() => ({}));
-
-      if (!res.ok) {
-        const apiMsg = data?.error?.message || `HTTP ${res.status}`;
-        lastError = `[${model}] ${apiMsg}`;
-        console.error("Gemini API HTTP error:", lastError);
-        if (String(model) === cachedModelName) {
-          cachedModelName = null;
+        const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+        if (!rawText) {
+          lastError = `[${model}] Phản hồi rỗng từ AI.`;
+          console.error("Gemini API empty text:", JSON.stringify(data));
+          break;
         }
-        continue;
-      }
 
-      const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
-      if (!rawText) {
-        lastError = `[${model}] Phản hồi rỗng từ AI.`;
-        console.error("Gemini API empty text:", JSON.stringify(data));
-        continue;
+        const cleanedJson = rawText.replace(/^```json\s*/i, "").replace(/```$/i, "").trim();
+        const parsed = JSON.parse(cleanedJson);
+        return { ok: true, parsed, model };
+      } catch (err) {
+        lastError = `[${model}] ${err?.message || "Lỗi kết nối/JSON"}`;
+        console.error("Gemini API exception:", lastError);
+        if (attempt < maxAttempts) {
+          await sleep(700);
+          continue;
+        }
       }
-
-      const cleanedJson = rawText.replace(/^```json\s*/i, "").replace(/```$/i, "").trim();
-      const parsed = JSON.parse(cleanedJson);
-      return { ok: true, parsed, model };
-    } catch (err) {
-      lastError = `[${model}] ${err?.message || "Lỗi kết nối/JSON"}`;
-      console.error("Gemini API exception:", lastError);
     }
   }
 
@@ -546,40 +571,34 @@ export async function POST(req) {
     });
     const readingScore = roundHalf(rCorrect * 1.5, 30);
 
-    // 3. Writing Part 1: 5 câu x 2.0đ = 10đ
+    // 3. Writing Part 1 & Part 2 chạy song song để giảm thời gian chờ
     const rewritePart = (exam?.sections?.writing || []).find((p) => p.type === "rewrite");
     const w1Questions = rewritePart?.questions || [];
-    const {
-      items: part1Items,
-      score: writingPart1Score,
-      correctCount: w1Correct,
-    } = await gradeWritingPart1Flexible({
-      questions: w1Questions,
-      answers: answers || {},
-      apiKey,
-    });
-
-    // 4. Writing Part 2: tối đa 20đ + 4 tiêu chí
     const essayPart = (exam?.sections?.writing || []).find((p) => p.type === "essay");
     const essayId = essayPart?.question?.id || "w2_q6";
     const essayText = (answers?.[essayId] || "").trim();
     const wordCount = essayText ? essayText.split(/\s+/).length : 0;
 
-    const part2Result = await gradeWritingPart2Email({
-      essayPart,
-      essayText,
-      wordCount,
-      apiKey,
-    });
-
-    const writingPart2Score = part2Result.score;
-    const writingCriteria = part2Result.criteria;
-    const writingSummaryReason = part2Result.feedback;
-    const writingScore = roundHalf(writingPart1Score + writingPart2Score, 30);
-
-    // 5. Speaking: 2 part x 10đ = 20đ
+    // 4. Speaking: 2 part x 10đ = 20đ
     const spParts = exam?.sections?.speaking || [];
-    const [sp1, sp2] = await Promise.all([
+
+    const [
+      { items: part1Items, score: writingPart1Score, correctCount: w1Correct },
+      part2Result,
+      sp1,
+      sp2,
+    ] = await Promise.all([
+      gradeWritingPart1Flexible({
+        questions: w1Questions,
+        answers: answers || {},
+        apiKey,
+      }),
+      gradeWritingPart2Email({
+        essayPart,
+        essayText,
+        wordCount,
+        apiKey,
+      }),
       gradeSpeakingPart({
         partLabel: "Speaking Part 1",
         audioInfo: speakingAudioStats?.part1,
@@ -594,6 +613,11 @@ export async function POST(req) {
       }),
     ]);
 
+    const writingPart2Score = part2Result.score;
+    const writingCriteria = part2Result.criteria;
+    const writingSummaryReason = part2Result.feedback;
+    const writingScore = roundHalf(writingPart1Score + writingPart2Score, 30);
+
     const speakingPart1Score = sp1.score;
     const speakingPart2Score = sp2.score;
     const speakingScore = roundHalf(speakingPart1Score + speakingPart2Score, 20);
@@ -602,7 +626,7 @@ export async function POST(req) {
       { partName: "Speaking Part 2 (Thảo luận chủ đề)", ...sp2 },
     ];
 
-    // 6. Tổng điểm tối đa 100 & xét ĐẠT B1 (>= 50.0) / KHÔNG ĐẠT B1 (<= 49.5)
+    // 5. Tổng điểm tối đa 100 & xét ĐẠT B1 (>= 50.0) / KHÔNG ĐẠT B1 (<= 49.5)
     const totalScore = roundHalf(listeningScore + readingScore + writingScore + speakingScore, 100);
     const isPassed = totalScore >= 50.0;
     const status = isPassed ? "ĐẠT B1" : "KHÔNG ĐẠT B1";
