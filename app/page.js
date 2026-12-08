@@ -96,9 +96,7 @@ export default function ExamPortalPage() {
 
     const triggerShield = (msg) => {
       setPrivacyShield(true);
-      setSecurityNotice(
-        msg || "Nội dung đề thi tạm ẩn để bảo vệ đề."
-      );
+      setSecurityNotice(msg || "Nội dung đề thi tạm ẩn để bảo vệ đề.");
     };
 
     const onVisChange = () => {
@@ -459,13 +457,20 @@ export default function ExamPortalPage() {
           </div>
         ) : currentPart.layout === "split" ? (
           <div className="h-full grid grid-cols-1 md:grid-cols-2">
-            {/* Cột trái: Bài đọc / đoạn đục lỗ / ghi chú nghe */}
             <div className="h-full overflow-y-auto p-4 bg-[#f7f8fa] border-r border-[#cbd2d9]">
               <div className="text-xs font-bold text-[#1f2933] mb-1">
                 {currentPart.instruction}
               </div>
-              {currentPart.audioUrl && (
-                <audio controls src={currentPart.audioUrl} className="w-full my-2 h-8" />
+              {activeSection === "listening" && (
+                <div className="my-2">
+                  {currentPart.audioUrl ? (
+                    <audio controls src={currentPart.audioUrl} className="w-full h-8" />
+                  ) : (
+                    <div className="px-3 py-2 rounded border border-[#f59e0b] bg-[#fffbeb] text-[12px] font-medium text-[#92400e]">
+                      Chưa cấu hình file âm thanh (audioUrl) cho phần nghe này trong dữ liệu đề.
+                    </div>
+                  )}
+                </div>
               )}
               {(currentPart.notesTitle || currentPart.notesLines) && (
                 <div className="mt-3 bg-white border border-[#cbd2d9] p-4 text-sm leading-7">
@@ -493,7 +498,6 @@ export default function ExamPortalPage() {
               ))}
             </div>
 
-            {/* Cột phải: Đáp án lựa chọn */}
             <div className="h-full overflow-y-auto p-4 bg-white">
               {isReadingClozePart ? (
                 <div className="space-y-3">
@@ -506,7 +510,7 @@ export default function ExamPortalPage() {
                       className="p-3 rounded border border-[#e4e7eb] bg-[#fafbfc] flex flex-col gap-2"
                     >
                       <div className="text-[13px] font-bold text-[#102a43]">
-                        Chỗ trống ({q.number})
+                        Chỗ trống ({q.number}){q.prompt ? ` — ${q.prompt}` : ""}
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         {q.options.map((opt) => {
