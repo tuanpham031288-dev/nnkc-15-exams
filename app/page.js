@@ -597,65 +597,108 @@ export default function ExamPortalPage() {
 
               {isListeningPicturePart ? (
                 <div className="space-y-4">
-                  {currentPart.questions.map((q) => (
-                    <div
-                      key={q.id}
-                      className="bg-white border border-[#cbd2d9] p-4 rounded-[2px]"
-                    >
-                      <div className="text-sm font-bold text-[#1f2933] mb-3">
-                        {q.number}. {q.prompt}
-                      </div>
+                  {currentPart.questions.map((q) => {
+                    const rowImg = q.imageUrl || q.rowImageUrl || "";
+                    return (
+                      <div
+                        key={q.id}
+                        className="bg-white border border-[#cbd2d9] p-4 rounded-[2px]"
+                      >
+                        <div className="flex items-center gap-2 text-sm font-bold text-[#1f2933] mb-3">
+                          <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-[#17a2b8] text-white text-xs font-extrabold">
+                            {q.number}
+                          </span>
+                          <span>{q.prompt}</span>
+                        </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                        {q.options.map((opt) => {
-                          const checked = answers[q.id] === opt.label;
-                          return (
-                            <div
-                              key={opt.label}
-                              onClick={() => handleSelectOption(q.id, opt.label)}
-                              className={`border rounded-[3px] p-2.5 flex flex-col items-center justify-between cursor-pointer transition-colors ${
-                                checked
-                                  ? "border-[#1982c4] bg-[#f0f7fc]"
-                                  : "border-[#cbd2d9] bg-white hover:bg-[#fafbfc]"
-                              }`}
-                            >
-                              <div className="w-full h-36 border border-[#d9e2ec] bg-[#f8fafc] rounded-[2px] flex items-center justify-center overflow-hidden p-2 text-center">
-                                {opt.imageUrl ? (
-                                  <img
-                                    src={opt.imageUrl}
-                                    alt={`${q.number} - ${opt.label}`}
-                                    className="max-h-full max-w-full object-contain"
-                                  />
-                                ) : (
-                                  <div className="space-y-1">
-                                    <div className="text-[11px] font-bold uppercase tracking-wide text-[#616e7c]">
-                                      Hình {opt.label}
-                                    </div>
-                                    <div className="text-xs font-semibold text-[#1f2933]">
-                                      {opt.text}
-                                    </div>
-                                  </div>
-                                )}
-                              </div>
-
-                              <label
-                                onClick={(e) => e.stopPropagation()}
-                                className="mt-2.5 flex items-center gap-1.5 text-[13px] font-bold text-[#1f2933] cursor-pointer"
-                              >
-                                <span>{opt.label}</span>
-                                <input
-                                  type="radio"
-                                  name={q.id}
-                                  checked={checked}
-                                  onChange={() => handleSelectOption(q.id, opt.label)}
-                                />
-                              </label>
+                        {rowImg ? (
+                          <div className="space-y-2.5">
+                            <div className="w-full border border-[#d9e2ec] bg-white rounded-[3px] p-2 flex items-center justify-center overflow-hidden">
+                              <img
+                                src={rowImg}
+                                alt={`Câu ${q.number}`}
+                                className="max-h-56 w-full object-contain"
+                              />
                             </div>
-                          );
-                        })}
+                            <div className="grid grid-cols-3 gap-4 pt-1">
+                              {q.options.map((opt) => {
+                                const checked = answers[q.id] === opt.label;
+                                return (
+                                  <label
+                                    key={opt.label}
+                                    className={`flex items-center justify-center gap-2 py-1.5 px-3 rounded border cursor-pointer text-[13px] font-bold ${
+                                      checked
+                                        ? "bg-[#e8f1fa] border-[#1982c4] text-[#102a43]"
+                                        : "bg-[#f8fafc] border-[#d9e2ec] text-[#1f2933] hover:bg-[#f0f4f8]"
+                                    }`}
+                                  >
+                                    <input
+                                      type="radio"
+                                      name={q.id}
+                                      checked={checked}
+                                      onChange={() => handleSelectOption(q.id, opt.label)}
+                                    />
+                                    <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-[#e4e7eb] text-xs font-extrabold">
+                                      {opt.label}
+                                    </span>
+                                  </label>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                            {q.options.map((opt) => {
+                              const checked = answers[q.id] === opt.label;
+                              return (
+                                <div
+                                  key={opt.label}
+                                  onClick={() => handleSelectOption(q.id, opt.label)}
+                                  className={`border rounded-[3px] p-2.5 flex flex-col items-center justify-between cursor-pointer transition-colors ${
+                                    checked
+                                      ? "border-[#1982c4] bg-[#f0f7fc]"
+                                      : "border-[#cbd2d9] bg-white hover:bg-[#fafbfc]"
+                                  }`}
+                                >
+                                  <div className="w-full h-36 border border-[#d9e2ec] bg-[#f8fafc] rounded-[2px] flex items-center justify-center overflow-hidden p-2 text-center">
+                                    {opt.imageUrl ? (
+                                      <img
+                                        src={opt.imageUrl}
+                                        alt={`${q.number} - ${opt.label}`}
+                                        className="max-h-full max-w-full object-contain"
+                                      />
+                                    ) : (
+                                      <div className="space-y-1">
+                                        <div className="text-[11px] font-bold uppercase tracking-wide text-[#616e7c]">
+                                          Hình {opt.label}
+                                        </div>
+                                        <div className="text-xs font-semibold text-[#1f2933]">
+                                          {opt.text}
+                                        </div>
+                                      </div>
+                                    )}
+                                  </div>
+
+                                  <label
+                                    onClick={(e) => e.stopPropagation()}
+                                    className="mt-2.5 flex items-center gap-1.5 text-[13px] font-bold text-[#1f2933] cursor-pointer"
+                                  >
+                                    <span>{opt.label}</span>
+                                    <input
+                                      type="radio"
+                                      name={q.id}
+                                      checked={checked}
+                                      onChange={() => handleSelectOption(q.id, opt.label)}
+                                    />
+                                  </label>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               ) : (
                 currentPart.questions.map((q) => (
