@@ -156,6 +156,10 @@ export default function ExamPortalPage() {
     return list[activePartIndex] || list[0] || null;
   }, [exam, activeSection, activePartIndex]);
 
+  const isListeningPicturePart =
+    activeSection === "listening" &&
+    (currentPart?.layout === "grid-cards" || activePartIndex === 0);
+
   const isReadingClozePart =
     activeSection === "reading" &&
     (currentPart?.type === "cloze" ||
@@ -583,47 +587,112 @@ export default function ExamPortalPage() {
           </div>
         ) : (
           <div className="h-full overflow-y-auto p-4 bg-[#f4f6f8]">
-            <div className="max-w-4xl mx-auto">
+            <div className="max-w-5xl mx-auto">
               <div className="text-xs font-bold text-[#1f2933] mb-2">
                 {currentPart.instruction}
               </div>
               {currentPart.audioUrl && (
                 <audio controls src={currentPart.audioUrl} className="w-full mb-3 h-8" />
               )}
-              {currentPart.questions.map((q) => (
-                <div
-                  key={q.id}
-                  className="bg-white border border-[#cbd2d9] p-4 mb-4 rounded-[2px]"
-                >
-                  {q.noticeText && (
-                    <div className="border border-[#7b8794] bg-[#fafbfb] px-4 py-3 text-center text-[15px] font-semibold mb-3">
-                      {q.noticeText}
+
+              {isListeningPicturePart ? (
+                <div className="space-y-4">
+                  {currentPart.questions.map((q) => (
+                    <div
+                      key={q.id}
+                      className="bg-white border border-[#cbd2d9] p-4 rounded-[2px]"
+                    >
+                      <div className="text-sm font-bold text-[#1f2933] mb-3">
+                        {q.number}. {q.prompt}
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                        {q.options.map((opt) => {
+                          const checked = answers[q.id] === opt.label;
+                          return (
+                            <div
+                              key={opt.label}
+                              onClick={() => handleSelectOption(q.id, opt.label)}
+                              className={`border rounded-[3px] p-2.5 flex flex-col items-center justify-between cursor-pointer transition-colors ${
+                                checked
+                                  ? "border-[#1982c4] bg-[#f0f7fc]"
+                                  : "border-[#cbd2d9] bg-white hover:bg-[#fafbfc]"
+                              }`}
+                            >
+                              <div className="w-full h-36 border border-[#d9e2ec] bg-[#f8fafc] rounded-[2px] flex items-center justify-center overflow-hidden p-2 text-center">
+                                {opt.imageUrl ? (
+                                  <img
+                                    src={opt.imageUrl}
+                                    alt={`${q.number} - ${opt.label}`}
+                                    className="max-h-full max-w-full object-contain"
+                                  />
+                                ) : (
+                                  <div className="space-y-1">
+                                    <div className="text-[11px] font-bold uppercase tracking-wide text-[#616e7c]">
+                                      Hình {opt.label}
+                                    </div>
+                                    <div className="text-xs font-semibold text-[#1f2933]">
+                                      {opt.text}
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+
+                              <label
+                                onClick={(e) => e.stopPropagation()}
+                                className="mt-2.5 flex items-center gap-1.5 text-[13px] font-bold text-[#1f2933] cursor-pointer"
+                              >
+                                <span>{opt.label}</span>
+                                <input
+                                  type="radio"
+                                  name={q.id}
+                                  checked={checked}
+                                  onChange={() => handleSelectOption(q.id, opt.label)}
+                                />
+                              </label>
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
-                  )}
-                  {q.prompt && (
-                    <div className="text-sm font-semibold mb-2">
-                      {q.number}. {q.prompt}
-                    </div>
-                  )}
-                  <div className="space-y-2">
-                    {q.options.map((opt) => (
-                      <label
-                        key={opt.label}
-                        className="flex items-center gap-2 text-[13px] cursor-pointer"
-                      >
-                        <input
-                          type="radio"
-                          name={q.id}
-                          checked={answers[q.id] === opt.label}
-                          onChange={() => handleSelectOption(q.id, opt.label)}
-                        />
-                        <span className="font-bold">{opt.label}.</span>
-                        <span>{opt.text}</span>
-                      </label>
-                    ))}
-                  </div>
+                  ))}
                 </div>
-              ))}
+              ) : (
+                currentPart.questions.map((q) => (
+                  <div
+                    key={q.id}
+                    className="bg-white border border-[#cbd2d9] p-4 mb-4 rounded-[2px]"
+                  >
+                    {q.noticeText && (
+                      <div className="border border-[#7b8794] bg-[#fafbfb] px-4 py-3 text-center text-[15px] font-semibold mb-3">
+                        {q.noticeText}
+                      </div>
+                    )}
+                    {q.prompt && (
+                      <div className="text-sm font-semibold mb-2">
+                        {q.number}. {q.prompt}
+                      </div>
+                    )}
+                    <div className="space-y-2">
+                      {q.options.map((opt) => (
+                        <label
+                          key={opt.label}
+                          className="flex items-center gap-2 text-[13px] cursor-pointer"
+                        >
+                          <input
+                            type="radio"
+                            name={q.id}
+                            checked={answers[q.id] === opt.label}
+                            onChange={() => handleSelectOption(q.id, opt.label)}
+                          />
+                          <span className="font-bold">{opt.label}.</span>
+                          <span>{opt.text}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                ))
+              )}
             </div>
           </div>
         )}
