@@ -20,16 +20,83 @@ function getOptionText(options = [], label = "") {
   return found?.text ? `${found.label}. ${found.text}` : String(label);
 }
 
+let cachedModelName = null;
+let cachedModelAt = 0;
+
+async function resolveAvailableModel(cleanKey) {
+  const now = Date.now();
+  if (cachedModelName && now - cachedModelAt < 10 * 60 * 1000) {
+    return { model: cachedModelName, error: null };
+  }
+
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(cleanKey)}`
+    );
+    const data = await res.json().catch(() => ({}));
+
+    if (!res.ok) {
+      return {
+        model: null,
+        error: data?.error?.message || `ListModels HTTP ${res.status}`,
+      };
+    }
+
+    const models = Array.isArray(data?.models) ? data.models : [];
+    const supported = models
+      .filter(
+        (m) =>
+          Array.isArray(m?.supportedGenerationMethods) &&
+          m.supportedGenerationMethods.includes("generateContent") &&
+          String(m?.name || "").includes("gemini")
+      )
+      .map((m) => String(m.name).replace(/^models\//, ""));
+
+    if (supported.length === 0) {
+      return {
+        model: null,
+        error: "Không tìm thấy model Gemini nào hỗ trợ generateContent cho key này.",
+      };
+    }
+
+    const preferred =
+      supported.find((n) => n.includes("2.5-flash")) ||
+      supported.find((n) => n.includes("flash-latest")) ||
+      supported.find((n) => n.includes("flash")) ||
+      supported[0];
+
+    cachedModelName = preferred;
+    cachedModelAt = now;
+    return { model: preferred, error: null };
+  } catch (err) {
+    return {
+      model: null,
+      error: err?.message || "Lỗi khi lấy danh sách model Gemini.",
+    };
+  }
+}
+
 async function callGeminiJson({ apiKey, parts }) {
   const cleanKey = String(apiKey || "").trim();
   if (!cleanKey) {
     return { ok: false, errorDetail: "Chưa cấu hình GEMINI_API_KEY trên Vercel." };
   }
 
-  const models = ["gemini-2.5-flash", "gemini-2.0-flash"];
+  const resolved = await resolveAvailableModel(cleanKey);
+  if (!resolved.model) {
+    console.error("Gemini resolve model error:", resolved.error);
+    return { ok: false, errorDetail: resolved.error };
+  }
+
+  const candidateModels = [
+    resolved.model,
+    "gemini-2.5-flash",
+    "gemini-flash-latest",
+  ].filter((v, i, arr) => Boolean(v) && arr.indexOf(v) === i);
+
   let lastError = "Không nhận được phản hồi từ Gemini API.";
 
-  for (const model of models) {
+  for (const model of candidateModels) {
     try {
       const res = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(cleanKey)}`,
@@ -49,6 +116,9 @@ async function callGeminiJson({ apiKey, parts }) {
         const apiMsg = data?.error?.message || `HTTP ${res.status}`;
         lastError = `[${model}] ${apiMsg}`;
         console.error("Gemini API HTTP error:", lastError);
+        if (String(model) === cachedModelName) {
+          cachedModelName = null;
+        }
         continue;
       }
 
