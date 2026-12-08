@@ -17,8 +17,8 @@ export default function BottomSkillBar({
   onSave,
 }) {
   return (
-    <footer className="bg-[#cfd4da] border-t border-[#9aa5b1] px-2.5 py-1 flex items-center justify-between gap-2 overflow-x-auto select-none">
-      <div className="flex items-stretch gap-2">
+    <footer className="bg-[#d6dade] border-t border-[#9aa5b1] px-2.5 py-1.5 flex items-center justify-between gap-2 overflow-x-auto select-none">
+      <div className="flex items-center gap-2">
         {SKILLS.map((skill, sIdx) => {
           const isLocked =
             typeof canNavigateToSection === "function"
@@ -34,16 +34,16 @@ export default function BottomSkillBar({
                 isLocked
                   ? "border-[#b0b8c1] opacity-60"
                   : isSectionActive
-                  ? "border-[#4b5563]"
+                  ? "border-[#52606d]"
                   : "border-[#8d99a6]"
               }`}
             >
               <div
-                className={`px-2.5 py-1 flex flex-col justify-center items-center min-w-[68px] ${
+                className={`px-2.5 py-1 flex flex-col justify-center items-center min-w-[66px] ${
                   isLocked
                     ? "bg-[#9aa5b1] text-[#e5e9f0]"
                     : isSectionActive
-                    ? "bg-[#3b4252] text-white"
+                    ? "bg-[#4b5563] text-white"
                     : "bg-[#616e7c] text-white"
                 }`}
               >
@@ -53,7 +53,7 @@ export default function BottomSkillBar({
                 </span>
               </div>
 
-              <div className="flex flex-col justify-center bg-[#e4e7eb] divide-y divide-[#cbd2d9] min-w-[54px]">
+              <div className="flex items-center bg-[#e4e7eb] px-1.5 gap-1">
                 {skill.parts.map((pIdx) => {
                   const isCurrent =
                     !isLocked && activeSection === skill.key && activePartIndex === pIdx;
@@ -66,12 +66,12 @@ export default function BottomSkillBar({
                       onClick={() => {
                         if (!isLocked) onSelectPart?.(skill.key, pIdx);
                       }}
-                      className={`px-2 py-[2px] text-[10px] font-bold leading-tight text-center transition-colors ${
+                      className={`px-2 py-1 text-[11px] font-bold leading-none rounded-[2px] border transition-colors ${
                         isLocked
-                          ? "bg-[#d9e2ec] text-[#829ab1] cursor-not-allowed"
+                          ? "bg-[#d9e2ec] text-[#829ab1] border-[#bcccdc] cursor-not-allowed"
                           : isCurrent
-                          ? "bg-[#e04836] text-white cursor-pointer"
-                          : "bg-[#eef2f6] text-[#1f2933] hover:bg-[#dce3ea] cursor-pointer"
+                          ? "bg-[#e04836] text-white border-[#c23625] cursor-pointer"
+                          : "bg-[#f8fafc] text-[#1f2933] border-[#cbd2d9] hover:bg-[#e2e8f0] cursor-pointer"
                       }`}
                     >
                       Part {pIdx + 1}
