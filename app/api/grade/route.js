@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-const TEXT_MODELS = ["gemini-2.5-flash", "gemini-2.5-flash-lite"];
+const TEXT_MODELS = ["gemini-3.5-flash-lite", "gemini-3.5-flash"];
 const EXCLUDED_REGEX = /(tts|audio|live|image|imagen|veo|embedding|robotics|computer-use)/i;
 
 const roundHalf = (val, max) => Math.min(max, Math.max(0, Math.round((Number(val) || 0) * 2) / 2));
