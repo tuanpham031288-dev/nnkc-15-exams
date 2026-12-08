@@ -20,10 +20,12 @@ function getOptionText(options = [], label = "") {
   return found?.text ? `${found.label}. ${found.text}` : String(label);
 }
 
-const modelCache = globalThis.__geminiModelCache || { list: null, at: 0 };
-globalThis.__geminiModelCache = modelCache;
+const modelCache = globalThis.__geminiTextModelCache || { list: null, at: 0 };
+globalThis.__geminiTextModelCache = modelCache;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const EXCLUDED_MODEL_REGEX = /(tts|audio|live|image|imagen|veo|embedding|robotics|computer-use|aqa)/i;
 
 async function resolveAvailableModels(cleanKey) {
   const now = Date.now();
@@ -49,12 +51,17 @@ async function resolveAvailableModels(cleanKey) {
     }
 
     const supported = (Array.isArray(data?.models) ? data.models : [])
-      .filter(
-        (m) =>
-          Array.isArray(m?.supportedGenerationMethods) &&
-          m.supportedGenerationMethods.includes("generateContent") &&
-          String(m?.name || "").includes("gemini")
-      )
+      .filter((m) => {
+        const name = String(m?.name || "").replace(/^models\//, "");
+        const methods = Array.isArray(m?.supportedGenerationMethods)
+          ? m.supportedGenerationMethods
+          : [];
+        return (
+          methods.includes("generateContent") &&
+          name.startsWith("gemini-") &&
+          !EXCLUDED_MODEL_REGEX.test(name)
+        );
+      })
       .map((m) => String(m.name).replace(/^models\//, ""));
 
     const prioritized = [
@@ -74,7 +81,7 @@ async function resolveAvailableModels(cleanKey) {
     if (prioritized.length === 0) {
       return {
         models: [],
-        error: "Không tìm thấy model Gemini nào hỗ trợ generateContent cho key này.",
+        error: "Không tìm thấy model Gemini chữ/JSON nào hỗ trợ generateContent cho key này.",
       };
     }
 
