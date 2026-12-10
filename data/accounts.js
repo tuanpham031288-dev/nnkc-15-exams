@@ -11,7 +11,7 @@ const TEN = ["Hoa", "Tiến", "Kiều", "Hồng", "Lan", "Huy", "Vy", "Nam", "Th
 
 // Sửa mật khẩu riêng cho từng tài khoản tại đây (không cần đụng tới vòng lặp bên dưới)
 const CUSTOM_PASSWORDS = {
-  B1NNKC01: "ha2027",
+  B1NNKC01: "2027",
   B1NNKC02: "Tien@2027",
   // B1NNKC03: "MatKhauMoi",
 };
